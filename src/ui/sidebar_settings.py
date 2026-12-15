@@ -70,6 +70,24 @@ class SidebarSettings(QScrollArea):
                         lambda: win.ui_prefs.nearby_death_popup, win.set_nearby_death_popup)
             self._check(combat, "combat_overlay_rows", tr("交战车型悬浮提示"),
                         lambda: win.ui_prefs.combat_overlay_rows, win.set_combat_overlay_rows)
+            overlay_enabled = bool(getattr(getattr(win, "cfg", None), "combat_overlay", None)
+                                   and win.cfg.combat_overlay.enabled)
+            self.combat_position_button = QPushButton(tr("弹窗位置与大小…"))
+            self.combat_position_button.setObjectName("combatOverlayPositionButton")
+            self.combat_position_button.setEnabled(overlay_enabled)
+            self.combat_position_disabled_note = QLabel(
+                tr("战斗提示弹窗已在配置中禁用，启用后才能调整位置。"))
+            self.combat_position_disabled_note.setWordWrap(True)
+            self.combat_position_disabled_note.setProperty("muted", True)
+            self.combat_position_disabled_note.setHidden(overlay_enabled)
+            if overlay_enabled:
+                self.combat_position_button.setToolTip(tr("在目标屏幕上预览并调整战斗提示弹窗的位置与大小"))
+                self.combat_position_button.clicked.connect(win.open_combat_overlay_position_dialog)
+            else:
+                self.combat_position_button.setToolTip(
+                    tr("战斗提示弹窗已在 config.yaml 中禁用，启用后才能调整位置。"))
+            combat.addWidget(self.combat_position_button)
+            combat.addWidget(self.combat_position_disabled_note)
             self._check(combat, "chat_translation", tr("非中文聊天免费翻译"),
                         lambda: win.ui_prefs.chat_translation, win.set_chat_translation)
             translation_note = QLabel(tr("自动选择可用服务，仅发送非中文聊天正文。免费接口有额度或限流限制。"))

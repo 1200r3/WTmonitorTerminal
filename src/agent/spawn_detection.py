@@ -22,15 +22,26 @@ def public_layout_key(layout: dict) -> str:
 
 
 @lru_cache(maxsize=1)
-def _catalog():
+def _resource():
     try:
         resource = Path(__file__).resolve().parents[2] / ASSET
-        return json.loads(resource.read_text(encoding="utf-8"))["maps"]
+        return json.loads(resource.read_text(encoding="utf-8"))
     except FileNotFoundError:
         return {}
     except (OSError, ValueError, KeyError):
         log.warning("Could not load spawn detection areas")
         return {}
+
+
+def _catalog():
+    return _resource().get("maps", {})
+
+
+def layout_spawn_groups(public_image, layout):
+    groups = _resource().get("spawn_groups", {}).get(public_image)
+    if not groups or not isinstance(layout.get("objects"), list):
+        return ()
+    return tuple(tuple(group) for group in groups.get(public_layout_key(layout), ()))
 
 
 def layout_areas(public_image, layout, difficulty):

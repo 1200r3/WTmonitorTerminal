@@ -359,7 +359,8 @@ def main():
         public_config(), allow_unicode=True, sort_keys=False)
     (stage / "config.yaml").write_text(config, encoding="utf-8")
     package_data = [("config.yaml", "."), ("src/web/static", "src/web/static")]
-    for asset in ("assets/app.ico", "assets/fonts/rajdhani/Rajdhani-Bold.ttf",
+    for asset in ("assets/app.ico", "assets/spawn-detection.json",
+                  "assets/fonts/rajdhani/Rajdhani-Bold.ttf",
                   "assets/fonts/rajdhani/OFL.txt"):
         destination = stage / asset
         destination.parent.mkdir(parents=True, exist_ok=True)

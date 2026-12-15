@@ -111,6 +111,7 @@ class RosterPanel(QWidget):
     export_requested = Signal()
     alive_only_changed = Signal(bool)        # 主窗口据此把偏好写进 ui_state.json
     highlight_killers_changed = Signal(bool)
+    nation_assist_changed = Signal(bool)     # 载具系别辅助识别开关
     name_width_changed = Signal(int)
 
     def __init__(self, parent: Optional[QWidget] = None):
@@ -119,6 +120,8 @@ class RosterPanel(QWidget):
         self._my_nick = ""
         self._alive_only = False
         self._highlight_killers = False
+        self._nation_assist = False
+        self._nation_locked = False
         self._hidden_left = 0
         self._portrait = False
         self._split_teams = False
@@ -156,6 +159,17 @@ class RosterPanel(QWidget):
         row2.addWidget(self.highlight_killers_chk)
         row2.addStretch(1)
         v.addLayout(row2)
+
+        self.nation_chk = QCheckBox(tr("阵营识别"))
+        self.nation_chk.setToolTip(tr("根据载具系别辅助判断未知玩家的阵营（默认关闭）"))
+        self.nation_chk.toggled.connect(self._on_nation_assist_toggled)
+        row.insertWidget(1, self.nation_chk)
+        # 本局一旦因"交战双方同系"锁停, 就在面板上明说, 不让开关看起来还在生效。
+        self.nation_hint = QLabel(tr("本局阵营识别已停用：交战双方出现同系载具。"))
+        self.nation_hint.setWordWrap(True)
+        self.nation_hint.setStyleSheet(f"color:{theme.HINT_WARN};")
+        self.nation_hint.hide()
+        v.addWidget(self.nation_hint)
 
         self.tree = QTreeWidget()
         self.tree.setColumnCount(2)
@@ -257,6 +271,9 @@ class RosterPanel(QWidget):
             self._scroll_starts.clear()
         self._roster = roster
         self._my_nick = (my_nick or "").strip()
+        assist = getattr(roster, "nation_assist", None)
+        if isinstance(assist, bool):
+            self._nation_assist = assist
         if self._my_nick:
             self.hint.setText(tr('我：{0}', self._my_nick))
             self.hint.setToolTip(tr("根据本局击杀记录判断阵营与状态"))
@@ -301,6 +318,34 @@ class RosterPanel(QWidget):
         self._highlight_killers = bool(value)
         self.highlight_killers_changed.emit(self._highlight_killers)
         self._refresh()
+
+    def nation_assist(self) -> bool:
+        return self._nation_assist
+
+    def set_nation_assist(self, value: bool, persist: bool = False) -> None:
+        """同步偏好/名单状态; persist=True 时才通知主窗口落盘。"""
+        value = bool(value)
+        self._nation_assist = value
+        if persist:
+            self.nation_assist_changed.emit(value)
+        self._refresh()
+
+    def _on_nation_assist_toggled(self, value: bool) -> None:
+        self._nation_assist = bool(value)
+        self.nation_assist_changed.emit(self._nation_assist)
+        self._refresh()
+
+    def _sync_nation_state(self) -> None:
+        locked = bool(getattr(self._roster, "nation_locked", False))
+        self._nation_locked = locked
+        self.nation_chk.blockSignals(True)
+        self.nation_chk.setChecked(self._nation_assist)
+        self.nation_chk.blockSignals(False)
+        self.nation_chk.setText(tr("阵营识别（本局已停用）") if locked else tr("阵营识别"))
+        tip = (tr("本局交战双方出现过同系载具，系别辅助已整局停用，避免把敌人猜成友军。")
+               if locked else tr("根据载具系别辅助判断未知玩家的阵营（默认关闭）"))
+        self.nation_chk.setToolTip(tip)
+        self.nation_hint.setVisible(locked and self._nation_assist)
 
     def _on_clear(self) -> None:
         self.clear_requested.emit()
@@ -372,6 +417,8 @@ class RosterPanel(QWidget):
         if separate:
             item.setForeground(status_column, _color(color))
         tip = f"{display} · {veh} · {status_text}"
+        if self._nation_assist and r.assisted_by_nation(display):
+            tip += '\n' + tr('阵营由载具系别推断，尚未确认')
         # 点选玩家姓名后展开行内载具明细。
         detail = r.kills_detail(display) if hasattr(r, "kills_detail") else []
         for vehicle, n in detail:
@@ -417,6 +464,7 @@ class RosterPanel(QWidget):
         return root
 
     def _refresh(self) -> None:
+        self._sync_nation_state()
         r = self._roster
         self.tree.clear()
         for team_tree in self.team_trees.values():

@@ -30,6 +30,7 @@ from typing import Any, Iterable
 
 from ..i18n import tr
 from .hudmsg import EN_KILL_VERBS, HudEvent, clean_text
+from .vehicle_nations import vehicle_nation
 
 # 动词分类: 击杀类 / 伤害类(不算击杀, 但同样是"两端异营"的边)
 _KILL_VERBS: tuple[str, ...] = ("击落了", "击毁了", "击沉了", "击杀了", "消灭了")
@@ -181,6 +182,17 @@ class CombatEvent:
         return self.actor_is_player and self.victim_is_player
 
     @property
+    def is_player_kill(self) -> bool:
+        """真人击杀真人的致命交战: 击杀计数与连杀统计的统一口径。
+
+        导弹/AI/任务目标等只要有一端不是真人就不算; 自击(归一化后同名)也不算。
+        """
+        if not (self.is_lethal and self.is_player_pair):
+            return False
+        actor_key, victim_key = player_key(self.actor or ""), player_key(self.victim or "")
+        return bool(actor_key) and bool(victim_key) and actor_key != victim_key
+
+    @property
     def player_death_name(self) -> str | None:
         if self.kind == "kill" and self.victim_is_player:
             return self.victim
@@ -302,17 +314,22 @@ class _Entry:
 class Roster:
     """本局的"人-载具-阵营-存活"档案。"""
 
-    def __init__(self, my_nick: str = ""):
+    def __init__(self, my_nick: str = "", *, nation_assist: bool = False):
         self.my_nick = (my_nick or "").strip()
         self._entries: dict[str, _Entry] = {}
         self._edges: dict[tuple[str, str, str], int] = {}
         self._pins: dict[str, int] = {}                # 外部证据(击杀↔图标消失关联): key -> ±1
         self._teammates: set[str] = set()             # 8111 队伍/小队频道报告的发送者
         self._confirmed_camps: dict[str, int] = {}
-        self._camps: dict[str, int] | None = None      # 1=与我同营, -1=敌
+        self._camps: dict[str, int] | None = None      # 1=与我同营, -1=敌(含可选系别辅助)
+        self._raw_camps: dict[str, int] | None = None  # 只含原证据, 供票数/地图死亡等不可逆调用
         self._seq = 0                                   # 事件到达序, 用于时间序比较
         self._kill_seen: set[tuple[str, str, float]] = set()   # 同一次击杀的多条文案去重
         self._self_vehicle: str | None = None
+        # 可选系别辅助识别: 开关默认关; 同系 lethals 触发的整局锁独立于开关。
+        self._nation_assist = bool(nation_assist)
+        self._nation_locked = False
+        self._nation_assisted: set[str] = set()
         # 配置了本人昵称时，开局即把本人加入名单。
         if self.my_nick:
             me = self._touch(player_key(self.my_nick), self.my_nick, 0.0)
@@ -333,7 +350,7 @@ class Roster:
                     and not old.dead_at and not old.left_at and old_key not in self._teammates
                     and not any(old_key in edge[:2] for edge in self._edges)):
                 del self._entries[old_key]
-        self._camps = None
+        self._invalidate_camps()
         self._pins.clear()
         for entry in self._entries.values():
             entry.display = self._preferred_display(entry.display)
@@ -375,7 +392,7 @@ class Roster:
         assert ev.actor and ev.victim
         actor_is_player, victim_is_player = ev.actor_is_player, ev.victim_is_player
         ka, kv = player_key(ev.actor), player_key(ev.victim)
-        player_kill = ev.is_lethal and actor_is_player and victim_is_player and ka != kv
+        player_kill = ev.is_player_kill
         kill_key = (ka, kv, t)
         if player_kill and t > 0 and kill_key in self._kill_seen:
             return False
@@ -385,7 +402,11 @@ class Roster:
             self._record_participant(kv, ev.victim, ev.victim_vehicle,
                                      "dead" if ev.is_lethal else "alive", t, s)
         if not (actor_is_player and victim_is_player) or ka == kv:
+            if actor_is_player or victim_is_player:
+                self._invalidate_camps()                # 载具证据可能变了
             return actor_is_player or victim_is_player
+        if player_kill:
+            self._maybe_lock_nation(ev)
         key = (ka, kv, ev.kind)
         self._edges[key] = self._edges.get(key, 0) + 1
         if player_kill and kill_key not in self._kill_seen:
@@ -399,7 +420,7 @@ class Roster:
                 e_v.killed_by_me += 1
             if kv == me:
                 ea.killed_me += 1
-        self._camps = None                              # 图变了, 染色缓存作废
+        self._invalidate_camps()                        # 图/载具证据变了, 染色缓存作废
         return True
 
     def _record_participant(self, key: str, name: str, vehicle: str | None,
@@ -422,6 +443,7 @@ class Roster:
         e.last_time = max(e.last_time, t)
         if ev.subject_vehicle:
             self._record_vehicle(e, ev.subject_vehicle, t, s)
+            self._invalidate_camps()                    # 单人句只补载具, 但会改变系别证据
         state = {"left": "left", "quit": "left", "crashed": "dead"}.get(ev.kind)
         if state:
             self._mark(e, state, t, s)
@@ -447,12 +469,101 @@ class Roster:
         e = self._entries.get(key)
         if e is None:
             e = self._entries[key] = _Entry(display=self._preferred_display(display))
-            self._camps = None
+            self._invalidate_camps()
         elif split_clan(display)[0] and not split_clan(e.display)[0]:
             e.display = self._preferred_display(display)
         e.seen += 1
         e.last_time = max(e.last_time, t or 0.0)
         return e
+
+    # ---------------------------------------------------------- 系别辅助
+    @property
+    def nation_assist(self) -> bool:
+        """面板开关的当前值(偏好由 MainWindow 持久化)。"""
+        return self._nation_assist
+
+    @property
+    def nation_locked(self) -> bool:
+        """本局是否已因"不同真人 lethal 双方同系"整局停用系别辅助。"""
+        return self._nation_locked
+
+    def set_nation_assist(self, enabled: bool) -> bool:
+        """切换系别辅助。已锁定的本局不会因此解封；新局由新的 Roster 重置。"""
+        enabled = bool(enabled)
+        if enabled == self._nation_assist:
+            return False
+        self._nation_assist = enabled
+        self._invalidate_camps()
+        return True
+
+    def set_nation_locked(self, locked: bool = True) -> None:
+        """把整局锁迁移到重建后的 Roster(同局"清空名单"不得绕过)。
+
+        只允许加锁; 新局要靠新建 Roster 解锁, 不给"再调一次 False"留后门。
+        """
+        if not locked or self._nation_locked:
+            return
+        self._nation_locked = True
+        self._invalidate_camps()
+
+    def _invalidate_camps(self) -> None:
+        self._camps = None
+        self._raw_camps = None
+        self._nation_assisted.clear()
+
+    def _maybe_lock_nation(self, ev: CombatEvent) -> None:
+        """不同真人 lethal 双方本次载具同系 -> 本局整局停用系别辅助。"""
+        if self._nation_locked:
+            return
+        nation = vehicle_nation(ev.actor_vehicle)
+        if nation and vehicle_nation(ev.victim_vehicle) == nation:
+            self.set_nation_locked()
+
+    def _apply_nation_assist(self, camps: dict[str, int],
+                             adjacent: dict[str, dict[str, bool]]) -> None:
+        """只为与原证据隔离、且所有系别推断一致的交战组补色。"""
+        sides: dict[str, set[int]] = {}
+        candidates: dict[str, str] = {}
+        for key, entry in self._entries.items():
+            nations = {vehicle_nation(vehicle) for vehicle in entry.used_at} - {None}
+            if len(nations) != 1:
+                continue
+            nation = nations.pop()
+            if key in self._confirmed_camps:
+                sides.setdefault(nation, set()).add(camps[key])
+            elif key not in camps:
+                candidates[key] = nation
+        proposals = {key: next(iter(sides[nation])) for key, nation in candidates.items()
+                     if len(sides.get(nation, ())) == 1}
+        seen = set()
+        for root, side in proposals.items():
+            if root in seen:
+                continue
+            inferred = {root: side}
+            queue = [root]
+            consistent = True
+            for current in queue:
+                expected = -inferred[current]
+                for other in adjacent[current]:
+                    if other in camps or other in self._pins:
+                        consistent = False
+                    elif other in inferred:
+                        consistent &= inferred[other] == expected
+                    else:
+                        # 多系/无系别证据的玩家不猜, 也不拿他当传播桥梁。
+                        if other not in candidates or len(sides.get(candidates[other], ())) > 1:
+                            continue
+                        inferred[other] = expected
+                        queue.append(other)
+            seen.update(inferred)
+            if consistent and root not in self._pins and all(
+                    proposals.get(key, camp) == camp for key, camp in inferred.items()):
+                camps.update(inferred)
+                self._nation_assisted.update(inferred)
+
+    def assisted_by_nation(self, name: str) -> bool:
+        self._resolve()
+        return player_key(name) in self._nation_assisted
 
     # ---------------------------------------------------------- 阵营解算
     def confirm_teammate(self, name: str) -> bool:
@@ -461,7 +572,7 @@ class Roster:
         if not key or key in self._teammates:
             return False
         self._teammates.add(key)
-        self._camps = None
+        self._invalidate_camps()
         return key in self._entries
 
     def pin_camp(self, name: str, camp: int) -> bool:
@@ -476,11 +587,13 @@ class Roster:
         if key not in self._entries or key in self._pins:
             return False
         self._pins[key] = 1 if camp > 0 else -1
-        self._camps = None                              # 染色缓存作废
+        self._invalidate_camps()                        # 染色缓存作废
         return True
 
     def _resolve(self) -> dict[str, int]:
         if self._camps is not None:
+            if self._raw_camps is None:              # 外部直接塞缓存时也保住原始图
+                self._raw_camps = dict(self._camps)
             return self._camps
         me = player_key(self.my_nick)
         adjacent: dict[str, dict[str, bool]] = {key: {} for key in self._entries}
@@ -524,8 +637,22 @@ class Roster:
             examined.update(relative)
             if consistent and all(self._pins.get(name, side) == side for name, side in relative.items()):
                 camps.update(relative)
+        # 不可逆的票数/地图死亡调用只认这一份原始图; 系别辅助只进下面的展示缓存。
+        self._raw_camps = camps.copy()
+        if self._nation_assist and not self._nation_locked:
+            self._apply_nation_assist(camps, adjacent)
         self._camps = camps
         return camps
+
+    def _resolve_raw(self) -> dict[str, int]:
+        """原证据解算(本人/队聊/击杀图/地图 pin), 不含系别辅助。"""
+        if self._camps is None:
+            self._resolve()
+        return self._raw_camps if self._raw_camps is not None else {}
+
+    def side_of_original(self, name: str) -> str:
+        """只按原证据判断阵营, 供票数/地图死亡等不可撤销的副作用使用。"""
+        return self._side_for(player_key(name), self._resolve_raw())
 
     # ---------------------------------------------------------- 归属分类
     def is_self_name(self, name: str | None) -> bool:
@@ -628,6 +755,7 @@ class Roster:
         self._self_vehicle = v
         self._seq += 1
         e.used_at[v] = (float(e.last_time), self._seq)   # 最新序 => current_vehicle 取它
+        self._invalidate_camps()                         # 本人系别锚点变了
         return True
 
     # ---------------------------------------------------------- 击杀统计(K-2)

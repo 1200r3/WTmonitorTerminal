@@ -43,6 +43,7 @@ from ..agent.uiprefs import HEATMAP_CONTROLS, HEATMAP_SWITCHES, LABELS as PANEL_
 from ..store.areas import AREA_TYPES
 from ..store.models import MARKER_TYPES, Scheme
 from ..store import markers as markers_store
+from ..store import scheme_selection
 from ..updater import REPOSITORY
 from .browser_links import open_https_link
 from .collapsible import CollapsibleBox
@@ -73,6 +74,23 @@ _RECONNECT_WAIT = 5.0
 # 刷新时转子至少转这么久: 线程本身 100ms 内就退完, 一闪而过等于没有反馈。
 _RECONNECT_MIN_BUSY = 0.5
 _MAX_VISIBLE_SCHEME_ROWS = 5
+_UNSET = object()
+
+
+class _StrongSideRoster:
+    """只读名单视图: 忽略系别辅助猜测, 供票数人口等不可撤销估计使用。"""
+
+    def __init__(self, roster: Roster):
+        self._roster = roster
+
+    def display_names(self) -> list[str]:
+        return self._roster.display_names()
+
+    def status_of(self, name: str) -> str:
+        return self._roster.status_of(name)
+
+    def side_of(self, name: str) -> str:
+        return self._roster.side_of_original(name)
 
 
 class ElidedLabel(QLabel):
@@ -137,7 +155,8 @@ class MainWindow(FramelessWindow):
 
         # 载具识别只在本局有效，阵营根据击杀文案等证据推断。
         self.roster_dir = self.data_root / "roster"     # 只给面板"导出"按钮当输出目录
-        self.roster = Roster(my_nick=cfg.identity.my_nick)
+        self.roster = Roster(my_nick=cfg.identity.my_nick,
+                             nation_assist=ui_prefs.nation_assist)
         self._roster_dirty = False
 
         # 事件路由: 跨批次按 id 去重; 告警引擎用系统提示音(不引额外依赖)
@@ -155,6 +174,7 @@ class MainWindow(FramelessWindow):
         self._undo_history = deque(maxlen=50)
         self._shown_schemes = set()
         self._known_scheme_ids: set[str] = set()
+        self._scheme_selections = scheme_selection.load(self.data_root)
         self._current: Scheme | None = None
         self._map_info: MapInfo | None = None
 
@@ -197,6 +217,10 @@ class MainWindow(FramelessWindow):
         # 独立置顶透明小窗: 交战车型速览 + 告警横幅(浮在游戏画面右侧, 点击穿透)
         oc = cfg.combat_overlay
         self._combat_overlay = CombatOverlay(ttl=oc.ttl, max_rows=oc.max_rows) if oc.enabled else None
+        self._combat_position_dialog = None
+        if self._combat_overlay is not None:
+            self._combat_overlay.set_position_preference(ui_prefs.combat_overlay_position)
+            self._combat_overlay.set_scale(ui_prefs.combat_overlay_scale)
         self.clear_log: list[str] = []          # 每次清空的原因留痕(悬案终结器)
         self._veh_kind = "unknown"            # 我在开的载体类型: air/ground/other/unknown
         self._aircraft_at = float("-inf")      # 最近一次地图帧确认 Player 是飞机
@@ -256,6 +280,7 @@ class MainWindow(FramelessWindow):
         self.roster_panel.clear_requested.connect(self._clear_roster)
         self.roster_panel.alive_only_changed.connect(self._on_alive_only)
         self.roster_panel.highlight_killers_changed.connect(self._on_highlight_killers)
+        self.roster_panel.nation_assist_changed.connect(self._on_nation_assist)
         self._roster_width_timer = QTimer(self, singleShot=True, interval=300)
         self._roster_width_timer.timeout.connect(self._save_ui_prefs)
         self.roster_panel.name_width_changed.connect(self._on_roster_name_width)
@@ -851,6 +876,45 @@ class MainWindow(FramelessWindow):
             self._combat_overlay.clear_rows()
         self._save_ui_prefs()
 
+    def set_combat_overlay_position(self, position) -> bool:
+        """只调整位置，保留当前缩放。"""
+        return self.set_combat_overlay_position_and_scale(position, self.ui_prefs.combat_overlay_scale)
+
+    def set_combat_overlay_position_and_scale(self, position, scale) -> bool:
+        """一次保存弹窗位置与大小；失败时两项一起回滚且不改变实时弹窗。"""
+        previous_position = self.ui_prefs.combat_overlay_position
+        previous_scale = self.ui_prefs.combat_overlay_scale
+        self.ui_prefs.set_combat_overlay_position(position)
+        self.ui_prefs.set_combat_overlay_scale(scale)
+        if self.ui_prefs.save(self.data_root) is None:
+            self.ui_prefs.set_combat_overlay_position(previous_position)
+            self.ui_prefs.set_combat_overlay_scale(previous_scale)
+            return False
+        if self._combat_overlay is not None:
+            self._combat_overlay.set_position_preference(self.ui_prefs.combat_overlay_position)
+            self._combat_overlay.set_scale(self.ui_prefs.combat_overlay_scale)
+        return True
+
+    def open_combat_overlay_position_dialog(self):
+        if self._combat_overlay is None:
+            return None
+        dialog = getattr(self, "_combat_position_dialog", None)
+        if dialog is not None:
+            dialog.raise_()
+            dialog.activateWindow()
+            return dialog
+        from .combat_overlay_position_dialog import CombatOverlayPositionDialog
+        dialog = CombatOverlayPositionDialog(self)
+        self._combat_position_dialog = dialog
+        dialog.finished.connect(lambda _result, d=dialog: self._on_combat_position_dialog_finished(d))
+        dialog.open()
+        return dialog
+
+    def _on_combat_position_dialog_finished(self, dialog) -> None:
+        if getattr(self, "_combat_position_dialog", None) is dialog:
+            self._combat_position_dialog = None
+        dialog.deleteLater()
+
     def set_chat_translation(self, enabled: bool) -> None:
         self.ui_prefs.chat_translation = bool(enabled)
         self._chat_translator.reset()
@@ -880,8 +944,8 @@ class MainWindow(FramelessWindow):
             if changed:
                 self._roster_dirty = True
                 if not self._map_locked:
-                    self.map_view.resolve_teammate_deaths(self.roster.side_of, self._clock())
-                self._tickets.resolve_deaths(self.roster.side_of)
+                    self.map_view.resolve_teammate_deaths(self.roster.side_of_original, self._clock())
+                self._tickets.resolve_deaths(self.roster.side_of_original)
                 self._refresh_ticket_eta()
             current = self._live_maps.current
             level = current.public_level if current is not None and current.info == info else None
@@ -922,6 +986,8 @@ class MainWindow(FramelessWindow):
         for key, box in self.panels.items():
             box.set_collapsed(self.ui_prefs.collapsed(key), emit=False)
         self._sync_workspace_panels()
+        self.roster.set_nation_assist(self.ui_prefs.nation_assist)
+        self.roster_panel.set_nation_assist(self.ui_prefs.nation_assist)
         self.roster_panel.set_alive_only(self.ui_prefs.alive_only)
         self.roster_panel.set_highlight_killers(self.ui_prefs.highlight_killers)
         self.roster_panel.set_name_width(self.ui_prefs.roster_name_width)
@@ -946,6 +1012,14 @@ class MainWindow(FramelessWindow):
     def _on_highlight_killers(self, value: bool) -> None:
         self.ui_prefs.highlight_killers = bool(value)
         self._save_ui_prefs()
+
+    def _on_nation_assist(self, value: bool) -> None:
+        """面板切换即生效; 偏好跨局保留, 但本局锁由 Roster 自己坚守。"""
+        self.ui_prefs.nation_assist = bool(value)
+        self.roster.set_nation_assist(bool(value))
+        self._save_ui_prefs()
+        self.roster_panel.set_roster(self.roster, self.cfg.identity.my_nick)
+        self._update_badges()
 
     def _on_roster_name_width(self, width: int) -> None:
         if 24 <= width <= 4096 and self.ui_prefs.roster_name_width != width:
@@ -1381,7 +1455,7 @@ class MainWindow(FramelessWindow):
         if objs:
             self._cache_display_scene = None
             self.map_view.set_map_objects(objs, ground_battle=self._live_maps.ground_battle)
-            self.map_view.resolve_teammate_deaths(self.roster.side_of, self._clock())
+            self.map_view.resolve_teammate_deaths(self.roster.side_of_original, self._clock())
             if remember:
                 self._remember_map_kind(objs)
                 self._remember_statics(objs)
@@ -1534,7 +1608,8 @@ class MainWindow(FramelessWindow):
         if tracking:
             now = self._clock()
             if self._game_objects_scene == self._game_scene and now - self._game_objects_at <= LIVE_FRAME_SEC:
-                self._tickets.update_population(estimate_population(self.roster, self._game_objects), now)
+                self._tickets.update_population(
+                    estimate_population(_StrongSideRoster(self.roster), self._game_objects), now)
             if self.ui_prefs.show_ticket_eta and not self._map_locked:
                 seconds = self._tickets.seconds_left(now)
         self.map_view.set_ticket_eta(seconds)
@@ -1591,18 +1666,18 @@ class MainWindow(FramelessWindow):
                     self._tickets.record_death(ev.victim, timestamp)
                 elif ev.kind == "crashed":
                     self._tickets.record_death(ev.subject, timestamp)
-            if ev.kind != "kill" or not ev.is_pair:
+            # 票数阵亡已经吃过这一条, 这里再过滤连杀: 打导弹/AI/任务目标/自击都不是真人击杀。
+            if not ev.is_player_kill:
                 continue
-            name_key = player_key if ev.is_player_pair else normalize_key
-            dk = (name_key(ev.actor), name_key(ev.victim), timestamp)
+            dk = (player_key(ev.actor), player_key(ev.victim), timestamp)
             if dk in self._corr_seen:
                 continue                        # 真机同一次击杀会发两条文案
             self._corr_seen.add(dk)
             if streaks_enabled:
                 streak_inputs.append((timestamp, ev))
         if track_deaths:
-            self.map_view.resolve_teammate_deaths(self.roster.side_of, now)
-        self._tickets.resolve_deaths(self.roster.side_of)
+            self.map_view.resolve_teammate_deaths(self.roster.side_of_original, now)
+        self._tickets.resolve_deaths(self.roster.side_of_original)
         self._refresh_ticket_eta()
         # 按局内时间合并两个来源。同秒先吃击杀，再消化对应嘉奖。
         for timestamp, ev in sorted(streak_inputs, key=lambda item: (item[0], item[1].kind == "award")):
@@ -1643,8 +1718,8 @@ class MainWindow(FramelessWindow):
         if changed:
             self._roster_dirty = True
             if not self._map_locked:
-                self.map_view.resolve_teammate_deaths(self.roster.side_of, now)
-            self._tickets.resolve_deaths(self.roster.side_of)
+                self.map_view.resolve_teammate_deaths(self.roster.side_of_original, now)
+            self._tickets.resolve_deaths(self.roster.side_of_original)
             self._refresh_ticket_eta()
         if self._killcorr.has_pending:
             self._killcorr_timer.start()
@@ -1672,7 +1747,7 @@ class MainWindow(FramelessWindow):
             self.nickname_label.set_title(tr('我：{0}', self.roster.self_display_name()) if self.cfg.identity.my_nick else tr("未设置游戏昵称"))
             self._update_badges()
 
-    def _fresh_roster(self) -> None:
+    def _fresh_roster(self, *, new_battle: bool = True) -> None:
         translator = getattr(self, "_chat_translator", None)
         if translator is not None:
             translator.reset()
@@ -1681,7 +1756,11 @@ class MainWindow(FramelessWindow):
         mirror = getattr(self, "phone_mirror", None)
         if mirror is not None and mirror.running:
             mirror.bus.reset_battle()
-        self.roster = Roster(my_nick=self.cfg.identity.my_nick)
+        # 新局保留开关偏好但重置本局锁; 同一局内"清空名单"必须把锁带过去。
+        locked = False if new_battle else bool(getattr(self.roster, "nation_locked", False))
+        self.roster = Roster(my_nick=self.cfg.identity.my_nick,
+                             nation_assist=self.ui_prefs.nation_assist)
+        self.roster.set_nation_locked(locked)
         # 击杀↔图标关联也随之一并清空(本局内存, 不跨局)
         self._killcorr.reset()
         self._killcorr_timer.stop()
@@ -1708,7 +1787,7 @@ class MainWindow(FramelessWindow):
     def _clear_roster(self):
         if QMessageBox.question(self, tr("确认"), tr("清空本局的载具识别？（不影响标点方案）")) != QMessageBox.Yes:
             return
-        self._fresh_roster()
+        self._fresh_roster(new_battle=False)
 
     def _create_poller(self, prev: "Poller | None" = None) -> None:
         """建一个轮询线程并接线。启动和"刷新重连"共用这一处, 免得两边漏信号。
@@ -1874,6 +1953,7 @@ class MainWindow(FramelessWindow):
             self._render_game_objects([])
         # 加载该场景方案库
         self._schemes = markers_store.load_schemes(self.data_root, scene) if scene else []
+        self._restore_scene_selection(scene)
         self._set_task_scope(task)
 
     # ---------------- 地图库：离线选图与规划 ----------------
@@ -1943,6 +2023,7 @@ class MainWindow(FramelessWindow):
         return report
 
     def _rebind_map_scenes(self, mapping: dict[str, str]) -> None:
+        self._rebind_selection_scenes(mapping)
         if self._game_scene in mapping or self._game_scene in mapping.values():
             self._task_catalog_scene = None
         self._game_scene = mapping.get(self._game_scene, self._game_scene)
@@ -1960,8 +2041,12 @@ class MainWindow(FramelessWindow):
             self._scene = mapping.get(self._scene, self._scene)
             self.map_view.set_scene_name(self._scene)
             self._schemes = markers_store.load_schemes(self.data_root, self._scene)
-            self._current = next((scheme for scheme in self._visible_schemes() if scheme.id == previous_id),
-                                 self._default_scheme())
+            self._restore_scene_selection(self._scene)
+            saved = self._saved_current_scheme(self._visible_schemes())
+            if saved is _UNSET:
+                saved = next((scheme for scheme in self._visible_schemes() if scheme.id == previous_id),
+                             self._default_scheme())
+            self._current = saved
             self.map_view.set_scheme(self._current)
             self._refresh_scheme_list()
 
@@ -2004,6 +2089,7 @@ class MainWindow(FramelessWindow):
         self.map_view.fit_whole_map()              # 离线编辑应从整图开始，不继承上一张任务的缩放
 
         self._schemes = markers_store.load_schemes(self.data_root, scene)
+        self._restore_scene_selection(scene)
         self.map_view.clear_objects()      # 离线规划图不显示游戏实时对象(与"空帧"区分, 见 clear_objects)
         self._set_planning_view(True)
         self._set_heatmap_target(scene if not note else None, offline=True)
@@ -2227,11 +2313,155 @@ class MainWindow(FramelessWindow):
                 return match
         return schemes[0] if schemes else None
 
+    def _selection_record(self, scene):
+        if not scene:
+            return None
+        record = self._scheme_selections.get(scene)
+        return record if isinstance(record, dict) else None
+
+    def _save_scheme_selections(self):
+        try:
+            scheme_selection.save(self.data_root, self._scheme_selections)
+        except Exception:
+            log.warning("保存方案选择失败，保留当前内存选择", exc_info=True)
+
+    def _restore_scene_selection(self, scene):
+        """载入该地图已保存的叠加方案，始终只保留当前地图仍存在的方案。"""
+        existing = {scheme.id for scheme in self._schemes}
+        record = self._selection_record(scene)
+        references = record.get("references", []) if record else []
+        self._shown_schemes = {scheme_id for scheme_id in references if scheme_id in existing}
+
+    def _saved_current_scheme(self, visible):
+        """按任务ID优先、通用选择其次恢复手选当前方案；无记录返回 _UNSET。"""
+        record = self._selection_record(self._scene)
+        if record is None:
+            return _UNSET
+        by_id = {scheme.id: scheme for scheme in visible}
+        if self._task is not None:
+            task_keys = [self._task.id] if self._task.id else []
+            for task_id in sorted(getattr(self._task, "ids", ()) or ()):
+                if task_id not in task_keys:
+                    task_keys.append(task_id)
+            tasks = record.get("tasks") or {}
+            for task_id in task_keys:
+                if task_id not in tasks:
+                    continue
+                scheme_id = tasks[task_id]
+                if scheme_id is None:
+                    return None
+                if scheme_id in by_id:
+                    return by_id[scheme_id]
+        if "common" in record:
+            scheme_id = record["common"]
+            if scheme_id is None:
+                return None
+            if scheme_id in by_id:
+                return by_id[scheme_id]
+        return _UNSET
+
+    def _remember_manual_current(self, scene, scheme):
+        """只记录用户明确的手选，不把自动默认写进选择记录。"""
+        if not scene:
+            return
+        record = self._scheme_selections.setdefault(scene, {"tasks": {}, "references": []})
+        record.setdefault("tasks", {})
+        record.setdefault("references", [])
+        task_ids = set()
+        if self._task is not None and scene == self._scene:
+            task_ids.update(getattr(self._task, "ids", ()) or ())
+            if self._task.id:
+                task_ids.add(self._task.id)
+        if scheme is None:
+            if task_ids:
+                for task_id in task_ids:
+                    record["tasks"][task_id] = None
+            else:
+                record["common"] = None
+        else:
+            scheme_task_ids = [task_id for task_id in (scheme.task_ids or ())
+                               if isinstance(task_id, str) and task_id]
+            if scheme_task_ids:
+                for task_id in scheme_task_ids:
+                    record["tasks"][task_id] = scheme.id
+                for task_id in task_ids:
+                    record["tasks"][task_id] = scheme.id
+            else:
+                record["common"] = scheme.id
+                for task_id in task_ids:
+                    record["tasks"][task_id] = scheme.id
+        self._save_scheme_selections()
+
+    def _remember_references(self):
+        if not self._scene:
+            return
+        existing = {scheme.id for scheme in self._schemes}
+        record = self._scheme_selections.setdefault(self._scene, {"tasks": {}, "references": []})
+        record.setdefault("tasks", {})
+        record["references"] = sorted(scheme_id for scheme_id in self._shown_schemes
+                                      if scheme_id in existing)
+        self._save_scheme_selections()
+
+    def _forget_scheme_selection(self, scene, scheme_id):
+        if not scene:
+            return
+        record = self._scheme_selections.get(scene)
+        if not isinstance(record, dict):
+            return
+        changed = False
+        if record.get("common") == scheme_id:
+            record.pop("common", None)
+            changed = True
+        tasks = record.get("tasks")
+        if isinstance(tasks, dict):
+            for task_id in [key for key, value in tasks.items() if value == scheme_id]:
+                tasks.pop(task_id, None)
+                changed = True
+        references = record.get("references")
+        if isinstance(references, list):
+            kept = [item for item in references if item != scheme_id]
+            if kept != references:
+                record["references"] = kept
+                changed = True
+        if not record.get("tasks") and not record.get("references") and "common" not in record:
+            self._scheme_selections.pop(scene, None)
+            changed = True
+        if changed:
+            self._save_scheme_selections()
+
+    def _rebind_selection_scenes(self, mapping):
+        changed = False
+        for source, destination in (mapping or {}).items():
+            if (not isinstance(source, str) or not isinstance(destination, str)
+                    or not source or not destination or source == destination):
+                continue
+            record = self._scheme_selections.pop(source, None)
+            if not isinstance(record, dict):
+                continue
+            changed = True
+            existing = self._scheme_selections.get(destination)
+            if not isinstance(existing, dict):
+                self._scheme_selections[destination] = record
+                continue
+            if "common" not in existing and "common" in record:
+                existing["common"] = record["common"]
+            tasks = existing.setdefault("tasks", {})
+            for task_id, scheme_id in (record.get("tasks") or {}).items():
+                tasks.setdefault(task_id, scheme_id)
+            references = existing.setdefault("references", [])
+            for scheme_id in record.get("references") or []:
+                if scheme_id not in references:
+                    references.append(scheme_id)
+        if changed:
+            self._save_scheme_selections()
+
     def _set_task_scope(self, task):
         self._task = task
         if not self._map_locked:
             self.map_view.set_spawn_areas(task.spawn_areas if task else (), task.spawn_bounds if task else None)
-        self._current = self._default_scheme()
+        visible = self._visible_schemes()
+        saved = self._saved_current_scheme(visible)
+        self._current = self._default_scheme() if saved is _UNSET else saved
         self.map_view.set_scheme(self._current)
         self._refresh_scheme_list()
 
@@ -2384,11 +2614,12 @@ class MainWindow(FramelessWindow):
         if item is None:
             return
         sid = item.data(Qt.ItemDataRole.UserRole)
-        s = next((x for x in self._schemes if x.id == sid), None)
+        s = next((x for x in self._visible_schemes() if x.id == sid), None)
         if s is None or (self._current is not None and s.id == self._current.id):
             return
         self._current = s
         self.map_view.set_scheme(s)
+        self._remember_manual_current(self._scene, s)
         self._refresh_scheme_list()
         self.statusBar().showMessage(tr('已切换到方案「{0}」', s.name), 3000)
 
@@ -2455,11 +2686,14 @@ class MainWindow(FramelessWindow):
             self.marker_list.setCurrentRow(first, QItemSelectionModel.SelectionFlag.NoUpdate)
 
     def _toggle_reference(self, sid, checked):
+        if sid not in {scheme.id for scheme in self._visible_schemes()}:
+            return
         if checked:
             self._shown_schemes.add(sid)
         else:
             self._shown_schemes.discard(sid)
         self._refresh_references()
+        self._remember_references()
 
     def _refresh_references(self):
         self.map_view.set_references([s for s in self._visible_schemes()
@@ -2550,10 +2784,13 @@ class MainWindow(FramelessWindow):
                 or self._current is not scheme):
             return
         previous = list(self._schemes)
-        self._schemes = [s for s in self._schemes if s.id != self._current.id]
+        deleted_id = self._current.id
+        self._schemes = [s for s in self._schemes if s.id != deleted_id]
         if not self.persist_schemes():
             self._schemes = previous
             return
+        self._shown_schemes.discard(deleted_id)
+        self._forget_scheme_selection(self._scene, deleted_id)
         self._current = self._default_scheme()
         self.map_view.set_scheme(self._current)
         self._refresh_scheme_list()
@@ -2612,6 +2849,7 @@ class MainWindow(FramelessWindow):
             return False
         self._schemes = schemes
         if canonical != self._scene:
+            self._rebind_selection_scenes({self._scene: canonical})
             self._scene = canonical
             self.map_view.set_scene_name(canonical)
         self._refresh_scheme_list()
@@ -2674,7 +2912,9 @@ class MainWindow(FramelessWindow):
             QMessageBox.information(self, tr("提示"), tr('已为地图 [{0}] 新建方案 [{1}]。', scene, name))
 
     def choose_scheme_for(self, scene: str | None, scheme: Scheme | None):
-        if scheme is not None and scheme.task_ids and (scene != self._scene or scheme not in self._visible_schemes()):
+        if (scheme is not None and scheme.task_ids
+                and (scene != self._scene or not any(item.id == scheme.id
+                                                   for item in self._visible_schemes()))):
             return
         # 来自 picker 的应用
         if scene != self._scene:
@@ -2682,8 +2922,12 @@ class MainWindow(FramelessWindow):
             self._scene = scene
             self.map_view.set_scene_name(scene)
             self._schemes = markers_store.load_schemes(self.data_root, scene)
+            self._restore_scene_selection(scene)
+        if scheme is not None and not any(item.id == scheme.id for item in self._visible_schemes()):
+            return
         self._current = scheme
         self.map_view.set_scheme(scheme)
+        self._remember_manual_current(scene, scheme)
         self._refresh_scheme_list()
 
     def rename_scene(self, old: str, new: str) -> bool:
@@ -2703,6 +2947,9 @@ class MainWindow(FramelessWindow):
         self._roster_width_timer.stop()
         self._startup_library_timer.stop()
         self._library_timer.stop()
+        dialog = getattr(self, "_combat_position_dialog", None)
+        if dialog is not None:
+            dialog.close()
         self._library_cancel.set()
         self._library_executor.shutdown(wait=False, cancel_futures=True)
         self.phone_mirror.stop()

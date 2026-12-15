@@ -4,7 +4,7 @@ from math import hypot, isfinite
 
 from .live_maps import task_crop_bounds
 from .mapobj import parse_map_objects
-from .spawn_detection import MODES, layout_areas
+from .spawn_detection import MODES, layout_areas, layout_spawn_groups
 
 
 TASK_MODES = {"realistic": "历史", "arcade": "街机", "hardcore": "全真"}
@@ -40,6 +40,7 @@ class TaskLayout:
     spawn_areas: tuple = field(default=(), compare=False)
     spawn_by_mode: dict[str, tuple] = field(default_factory=dict, compare=False)
     spawn_bounds: tuple | None = field(default=None, compare=False)
+    slot_groups: set[tuple] = field(default_factory=set, compare=False, repr=False)
 
 
 def _points(objects):
@@ -66,6 +67,89 @@ def _contains(points, expected, tolerance):
             return False
         used.add(hits[0])
     return True
+
+
+def _dense_tank_match(spawns, task):
+    """Some maps return individual slots for each of two briefing spawn points."""
+    if len(task.spawns) != 2 or any(kind != "respawn_base_tank" for kind, _, _ in task.spawns):
+        return False
+    # _points already deduplicates slots. Require two well-supported, disjoint groups.
+    groups = {point: [] for point in task.spawns}
+    for kind, x, y in spawns:
+        if kind != "respawn_base_tank":
+            continue
+        distances = [(point, hypot(x - point[1], y - point[2])) for point in groups]
+        hits = [(point, distance) for point, distance in distances if distance <= .04]
+        if len(hits) != 1:
+            return False
+        point, distance = hits[0]
+        groups[point].append(distance)
+    return all(len(group) >= 3 and min(group) <= .012 for group in groups.values())
+
+
+def _bounds_scale(bounds):
+    valid = task_crop_bounds(bounds)
+    if not valid:
+        return None
+    x0, y0, x1, y1 = valid
+    return max(x1 - x0, y1 - y0)
+
+
+def _scaled_groups_match(points, anchors, scale, *, slots=False):
+    """Assign every tank marker to its unambiguous nearest anchor and verify support."""
+    if len(points) < 6 * len(anchors):
+        return False
+    if slots and len(points) != sum(group[2] for group in anchors):
+        return False
+    limit = min(.08, .11 * scale)
+    near = min(.025, .04 * scale)
+    groups = [[] for _ in anchors]
+    for x, y in points:
+        ranked = sorted((hypot(x - anchor[0], y - anchor[1]), index)
+                        for index, anchor in enumerate(anchors))
+        nearest, index = ranked[0]
+        runner_up = ranked[1][0]
+        if nearest > limit or nearest >= runner_up * .75:
+            return False
+        groups[index].append((x, y) if slots else nearest)
+    if slots:
+        # Saved map markers are rounded to five decimal places. Both the exact
+        # slot counts and each centroid must agree with the mission template.
+        for group, (cx, cy, count) in zip(groups, anchors):
+            if len(group) != count or count < 6:
+                return False
+            x, y = (sum(axis) / count for axis in zip(*group))
+            if hypot(x - cx, y - cy) > .000025:
+                return False
+        return True
+    return all(len(group) >= 6 and min(group) <= near for group in groups)
+
+
+def _scaled_tank_match(zones, spawns, layouts):
+    points = [(x, y) for kind, x, y in spawns if kind == "respawn_base_tank"]
+    if not zones or len(points) < 12:
+        return None
+    candidates = {}
+    for task in layouts:
+        if task is not None:
+            candidates[task.id] = task
+    matches = []
+    for task in candidates.values():
+        scale = _bounds_scale(task.spawn_bounds)
+        if len(task.zones) != len(zones):
+            continue
+        if not _contains(zones, task.zones, min(.015, .025 * (scale or 1))):
+            continue
+        if any(_scaled_groups_match(points, groups, scale or 1, slots=True)
+               for groups in task.slot_groups if len(groups) in (2, 4)):
+            matches.append(task)
+            continue
+        if scale is None:
+            continue
+        anchors = [(x, y) for kind, x, y in task.spawns if kind == "respawn_base_tank"]
+        if len(anchors) in (2, 4) and _scaled_groups_match(points, anchors, scale):
+            matches.append(task)
+    return matches[0] if len(matches) == 1 else None
 
 
 def prepare(layouts, public_image=None):
@@ -95,6 +179,9 @@ def prepare(layouts, public_image=None):
             if layout.get("difficulty") == "realistic":
                 task.name = layout.get("name") or task.name
         if public_image:
+            slots = layout_spawn_groups(public_image, layout)
+            if slots:
+                task.slot_groups.add(slots)
             difficulty = layout.get("difficulty")
             for mode in (difficulty,) if difficulty in MODES else MODES:
                 areas = layout_areas(public_image, layout, mode)
@@ -120,4 +207,10 @@ def recognize(objects, layouts):
     matches = [task for task in candidates.values()
                if len({(x, y) for _, x, y in task.spawns}) >= 2
                and _contains(spawns, task.spawns, .012)]
-    return matches[0] if len(matches) == 1 else None
+    if matches:
+        return matches[0] if len(matches) == 1 else None
+    if len(zones) == 1 and len(candidates) == 1:
+        task = next(iter(candidates.values()))
+        if _dense_tank_match(spawns, task):
+            return task
+    return _scaled_tank_match(zones, spawns, layouts)

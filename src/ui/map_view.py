@@ -58,7 +58,7 @@ from .fire_control_marker import FireControlMarker, is_fire_control
 from .bomb_target_marker import BombTargetMarker
 from ..agent.fire_control_guidance import course_aligned, runway_approach
 from .area_editor import AreaEditor
-from .area_items import AreaBoundaryOverlay, AreaItem
+from .area_items import AreaBoundaryOverlay, AreaItem, spawn_area_items
 from .scheme_path_item import SchemePathItem, visible_link_pairs
 from .submenu_aim import AimMenu
 from .radio_overlay import paint_radio_alerts
@@ -2583,7 +2583,7 @@ class MapView(QGraphicsView):
         self._spawn_bounds = bounds
         for item in self._spawn_area_items:
             self._scene.removeItem(item)
-        self._spawn_area_items = [AreaItem(area, self._img_w, self._img_h, clip_bounds=bounds) for area in areas]
+        self._spawn_area_items = spawn_area_items(areas, self._img_w, self._img_h, bounds)
         for item in self._spawn_area_items:
             self._scene.addItem(item)
         self.refresh_annotation_proximity()
@@ -2601,11 +2601,26 @@ class MapView(QGraphicsView):
 
     def area_creation_menu(self, parent):
         menu = AimMenu(tr("绘制区域"), parent)
-        menu.setEnabled(self._scheme is not None and self._base is not None)
+        scene, scheme = self._scene_name, self._scheme
+        task = getattr(self.win, "_task", None)
+        menu.setEnabled(self._base is not None and (scene is not None or scheme is not None))
+
+        def draw(kind, mode):
+            # 菜单和新建方案对话框打开期间，游戏可能自动切换地图或任务。
+            if (self._scene_name != scene or self._scheme is not scheme
+                    or getattr(self.win, "_task", None) is not task or self._base is None):
+                return
+            if scheme is None:
+                self.win._new_scheme()
+                if (self._scheme is None or self._scene_name != scene
+                        or getattr(self.win, "_task", None) is not task):
+                    return
+            self.start_area_edit(kind, mode)
+
         for kind, label in AREA_TYPES.items():
             shapes_menu = menu.add_submenu(tr(label))
             for mode, shape_label in AREA_DRAW_MODES:
-                shapes_menu.addAction(tr(shape_label), lambda k=kind, m=mode: self.start_area_edit(k, m))
+                shapes_menu.addAction(tr(shape_label), lambda k=kind, m=mode: draw(k, m))
         return menu
 
     def start_area_edit(self, kind, mode, existing=None):

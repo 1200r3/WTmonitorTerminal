@@ -20,10 +20,14 @@ from typing import Any
 
 from .fitting import DEFAULT_FOLLOW_ZOOM, FOLLOW_ZOOM_RANGE
 from .live_maps import MAP_MODES
+from .overlay_position import normalize_overlay_position
 from ..i18n import DEFAULT_LANGUAGE, normalize_language
 
 UI_STATE_FILE = "ui_state.json"
 log = logging.getLogger(__name__)
+COMBAT_OVERLAY_SCALE_MIN = 50
+COMBAT_OVERLAY_SCALE_MAX = 200
+COMBAT_OVERLAY_SCALE_DEFAULT = 100
 WINDOW_LAYOUTS = {"auto": "自动", "landscape": "横屏", "portrait": "竖屏"}
 HEATMAP_CONTROLS = {
     "heatmap_opacity": ("热力图透明度", 100),
@@ -64,6 +68,13 @@ def _number_in_range(value: Any, limits: tuple[float, float], default: float) ->
     return default
 
 
+def normalize_combat_overlay_scale(value: Any) -> int:
+    """校验弹窗缩放百分比；损坏或越界统一回落到 100。"""
+    if type(value) is int and COMBAT_OVERLAY_SCALE_MIN <= value <= COMBAT_OVERLAY_SCALE_MAX:
+        return value
+    return COMBAT_OVERLAY_SCALE_DEFAULT
+
+
 def _window_rect(value: Any) -> tuple[int, int, int, int] | None:
     if (isinstance(value, list) and len(value) == 4
             and all(type(part) is int and abs(part) < 2**30 for part in value)
@@ -76,6 +87,7 @@ def _window_rect(value: Any) -> tuple[int, int, int, int] | None:
 class UiPrefs:
     state: dict[str, dict[str, bool]] = field(default_factory=lambda: copy.deepcopy(DEFAULTS))
     alive_only: bool = False          # 载具识别: 隐藏已离场(重生中保持显示); 键名照旧以兼容已有 ui_state.json
+    nation_assist: bool = False       # 载具识别: 可选系别辅助; 默认关, 只存偏好(每局锁不落盘)
     # 警戒比例沿用旧键。None = 没动过，跟随 config.yaml。
     guard_radius: float | None = None
     guard_circle: bool = True
@@ -100,6 +112,10 @@ class UiPrefs:
     window_layout: str = "auto"
     window_geometry: tuple[int, int, int, int] | None = None
     window_maximized: bool = False
+    # None = 没设置过：继续使用 config.yaml 的 combat_overlay.x/y 与旧主屏逻辑。
+    combat_overlay_position: dict[str, Any] | None = None
+    # 弹窗缩放百分比（整数 50..200），独立于位置保存。
+    combat_overlay_scale: int = COMBAT_OVERLAY_SCALE_DEFAULT
     desktop_map_mode: str = "follow"
     phone_map_mode: str = "follow"
     roster_name_width: int = 150
@@ -112,6 +128,10 @@ class UiPrefs:
     heatmap_blue: int = 100
     # 启动时 ui_state.json 存在却读不出来（被占用等）：本次运行不保存，免得用默认值把用户设置覆盖掉。
     read_only: bool = field(default=False, repr=False, compare=False)
+
+    def __post_init__(self) -> None:
+        self.combat_overlay_position = normalize_overlay_position(self.combat_overlay_position)
+        self.combat_overlay_scale = normalize_combat_overlay_scale(self.combat_overlay_scale)
 
     @classmethod
     def defaults(cls) -> "UiPrefs":
@@ -165,6 +185,14 @@ class UiPrefs:
         except TypeError:
             pass
 
+    def set_combat_overlay_position(self, value) -> None:
+        """保存战斗提示弹窗位置；None/坏值 = 恢复 config.yaml 默认定位。"""
+        self.combat_overlay_position = normalize_overlay_position(value)
+
+    def set_combat_overlay_scale(self, value) -> None:
+        """保存战斗提示弹窗大小百分比；损坏或越界回落 100。"""
+        self.combat_overlay_scale = normalize_combat_overlay_scale(value)
+
     # ------------------------------------------------------------- 读写
     def to_dict(self) -> dict[str, Any]:
         out: dict[str, Any] = {}
@@ -178,6 +206,7 @@ class UiPrefs:
             "phone_map_mode": self.phone_map_mode,
             "roster_name_width": self.roster_name_width,
             "alive_only": bool(self.alive_only),
+            "nation_assist": bool(self.nation_assist),
             "attitude_aircraft_tilt": bool(self.attitude_aircraft_tilt),
             "highlight_killers": bool(self.highlight_killers),
             "rampage_alerts": self.rampage_alerts,
@@ -200,6 +229,11 @@ class UiPrefs:
         if self.window_geometry is not None:
             out["_flags"]["window_geometry"] = list(self.window_geometry)
             out["_flags"]["window_maximized"] = self.window_maximized
+        overlay_position = normalize_overlay_position(self.combat_overlay_position)
+        if overlay_position is not None:
+            out["_flags"]["combat_overlay_position"] = dict(overlay_position)
+        out["_flags"]["combat_overlay_scale"] = normalize_combat_overlay_scale(
+            self.combat_overlay_scale)
         for key in (*HEATMAP_SWITCHES, *HEATMAP_CONTROLS):
             out["_flags"][key] = getattr(self, key)
         return out
@@ -232,6 +266,7 @@ class UiPrefs:
                 if isinstance(mode, str) and mode in MAP_MODES:
                     setattr(p, key, mode)
             p.alive_only = _bool(flags.get("alive_only"), p.alive_only)
+            p.nation_assist = _bool(flags.get("nation_assist"), p.nation_assist)
             p.attitude_aircraft_tilt = _bool(flags.get("attitude_aircraft_tilt"), False)
             p.highlight_killers = _bool(flags.get("highlight_killers"), False)
             p.rampage_alerts = _bool(flags.get("rampage_alerts"), p.rampage_alerts)
@@ -255,6 +290,10 @@ class UiPrefs:
             og = flags.get("overlay_items_ground")
             if isinstance(og, list):
                 p.overlay_items_ground = [str(x) for x in og]
+            p.combat_overlay_position = normalize_overlay_position(
+                flags.get("combat_overlay_position"))
+            p.combat_overlay_scale = normalize_combat_overlay_scale(
+                flags.get("combat_overlay_scale", COMBAT_OVERLAY_SCALE_DEFAULT))
         for key in LABELS:
             st = raw.get(key)
             if not isinstance(st, dict):
