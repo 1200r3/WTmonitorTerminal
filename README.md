@@ -1,54 +1,96 @@
-# WTMonitorTerminal · 战雷战术小地图终端
+<h1 align="center">WTMonitorTerminal · 战雷战术小地图终端</h1>
 
-Windows 桌面战术面板，汇总 War Thunder 本地 `127.0.0.1:8111` 接口提供的地图、击杀文案与飞行仪表数据，支持地图标点和手机浏览器显示。
+<p align="center">
+  在副屏或手机上查看《战争雷霆》实时地图，离线标注路线，与队友分享方案。
+</p>
 
-[Full English README](#english)
+<p align="center">
+  <a href="https://github.com/Fish-Fy/WTmonitorTerminal/releases/latest"><strong>下载 Windows x64 便携版</strong></a> ·
+  <a href="#主要功能">主要功能</a> ·
+  <a href="#常见问题">常见问题</a> ·
+  <a href="#交流与反馈">QQ 交流群 572188239</a> ·
+  <a href="#english">English</a>
+</p>
 
 ## 下载与启动
 
-打开 [最新软件下载](https://github.com/Fish-Fy/WTmonitorTerminal/releases/latest)，下载最新版的 Windows x64 ZIP。
+| 使用场景 | 操作 |
+| --- | --- |
+| 首次使用、手动重装或旧版打不开 | 在[最新发布页](https://github.com/Fish-Fy/WTmonitorTerminal/releases/latest)的 **Assets** 中选择完整便携包 `WTMonitorTerminal-vX.Y.Z-Windows-x64.zip` |
+| 已有便携版 | 在终端内点击「检查更新」。程序会根据本机运行库选择轻量包或完整更新包 |
 
-1. 将整个 ZIP 解压到可写文件夹，保留 `_internal` 和 `licenses` 文件夹。
-2. 双击 `WTMonitorTerminal.exe`，无需安装 Python。
-3. 点击右上方「设置昵称」，填写自己的游戏昵称；之后可随时「修改昵称」。
-4. 游戏运行且本地 8111 接口有数据时，程序自动读取。没有实时数据时可使用已缓存地图进行规划。
+> [!IMPORTANT]
+> **手动下载请选择完整便携包。** 文件名含 `Update` 的 ZIP 仅供程序自动更新使用。`Source code` 是源码，运行便携版无需安装 Python。
 
-适用于 Windows x64。直接使用请下载 Release 附件中的 Windows x64 软件 ZIP。当前源码可从仓库主页克隆或下载。
-
-已有便携版可点「检查更新」。v1.1.6 起支持在本机运行库匹配时使用轻量包，并可回退到完整程序更新包。
+1. 将整个 ZIP 解压到可写文件夹，保留 `_internal` 和 `licenses` 目录，双击 `WTMonitorTerminal.exe`。
+2. 点击右上角「设置昵称」，填写自己的游戏昵称，方便终端在名单中识别你和队友。
+3. 进入对局后，终端自动读取游戏本地接口 `127.0.0.1:8111`。想先熟悉地图，可以直接打开「地图库」离线标点。
 
 ## 主要功能
 
-- 鼠标移入列表即可滚动，滚到边缘后继续滚动侧栏。点击或用 Tab 选中滑块、下拉框后可用滚轮调值，指针移开即停止调值。
-- 地图库搜索支持回车和 Esc，方案列表最多显示五行，可折叠标点与区域。底图和热力图的透明度可分开设置。
+### 实时地图与历史热力图
 
-- 实时战术地图、轨迹、出生点和占领区显示。
-- 陆战历史热力图可在「地图显示」或「地图库」中叠加，支持调整透明度、对比度和红蓝强度。
-- 陆战剩余时间根据双方已识别名单和地图可见单位估算。
-- 「诊断」可复制脱敏报告。终端打不开时，可查看 `logs` 文件夹中的日志，确认不含隐私信息后再分享。
-- 空战实时地图支持中键设置终端火控点，显示水平距离和航迹角差。
-- 地图缓存、地图库管理、人工命名和重复底图整理。
-- 实战地图可按实际网格和距离固定裁切。地图库可预览已收录的任务范围。
-- 地图坐标呼叫会闪烁提示，带方位的空袭呼叫会在地图边缘显示角度。
-- 战斗提示可选择翻译非中文聊天。默认关闭，开启后待翻译文本会发送给所选服务。
-- 地图标点、连线和路线规划，支持离线编辑。
-- 标点方案可绑定同图的多个任务，也可复制分享码。导入时先选地图，再预览点位与路线。
-- 本局载具识别、敌友分组和击杀统计。本人并入「我方」，优先显示带战队前缀的名字。
-- 可选高亮本局击毁过自己的玩家，持续到本局结束。
-- 飞行仪表与两种姿态仪样式，包括飞机倾斜、地平线保持水平的样式。
-- 手机浏览器只读显示地图和名单，同一局域网内使用。电脑和手机可以分别固定陆战图、固定空战图或跟随载具。手机显示默认关闭。
+| 想看什么 | 在终端里怎么做 |
+| --- | --- |
+| 当前战区 | 地图随对局自动切换，显示单位轨迹、出生点和占领区。开启「跟随玩家」让视野跟着自己移动，或用「固定裁切」按实际网格和距离查看战区。 |
+| 队友呼叫的位置 | 坐标呼叫会在对应网格闪烁。空袭呼叫带有方位时，地图边缘会显示角度。 |
+| 陆战出生点亮区 | 同阵营重叠区域会合并显示。拖动地图时，斜纹跟随地图移动。部分边界为估算值。 |
+| 历史活动分布 | 在「地图显示」或「地图库」里开启热力图。底图和热力图可分别调整透明度，还能调节对比度及红、蓝两色的强度。 |
 
-## 界面语言
+完整便携包内置 **229 张地图**和 **55 张陆战历史热力图**。在「地图库」用中文或英文搜地图，可预览已收录的任务范围、给地图改名、修改分类或合并重复底图。历史热力图来自 [WT-Heatmaps](https://github.com/maxsupermanhd/wt-heatmaps)，只有收录的地图可以叠加。
 
-从 v1.1.1 起，桌面终端和手机页面支持简体中文与英语。打开「面板设置 → 界面语言」，选择 `English` 后重启终端。地图库支持用中英文搜索公开地图，击杀流会自动识别受支持的中英文战斗消息。
+### 离线标点与方案分享
 
-## 数据与使用范围
+同一张地图可以保存多套方案。例如，把常用集合点单独存成一套，再叠加不同任务的路线。下次进入这张地图时，终端会尝试恢复上次手选的方案和叠加项。
 
-程序只读取本地战术接口，不注入、不读取游戏内存、不修改游戏文件。可显示的信息取决于游戏接口实际提供的数据。
+1. **绘制**　从地图库选图，右键地图空白处添加标点或绘制区域。按住 `Shift` 并左键点击空白处可快速加点，选中标点后再按 `Shift` 点击另一点即可连线。拖动标点时，连线随之更新。
+2. **绑定任务**　在同一张地图上勾选一个或多个任务共用方案。取消全部勾选后，这套方案适用于该地图的所有任务。
+3. **分享给队友**　点击「复制分享码」。队友先选同一张地图，再点「导入分享码」预览并确认。分享码包含标点、连线和区域，地图、任务绑定、标签和备注留在本地。
 
-完整便携包使用空白昵称与默认配置，内置 229 张地图的底图、缩略图、可用的公开任务布局和 55 张历史热力图。首次使用后，个人地图、方案和界面偏好保存在程序目录的 `data` 中，昵称保存在 `config.yaml` 中。
+### 本局载具识别与战斗提示
 
-手机显示需在程序中手动开启，并使用面板列出的局域网地址。
+- **本局名单**　终端从中英文战斗消息中识别玩家和载具，按敌我分组并统计击杀。自己列在「我方」，有战队前缀时优先显示完整昵称。可高亮本局击毁过你的玩家，直到对局结束。
+- **阵营识别**　默认关闭。开启后，终端会根据载具系别推断阵营未知的玩家归属。如果检测到使用同系载具的真人玩家之间发生击杀，终端会撤回这类推断，本局内停用该功能。
+- **战斗提示**　可显示连杀、附近队友阵亡和交战车型。连杀只统计真人玩家击杀。在「面板设置 → 战斗提示 → 弹窗位置与大小」选择显示器、调整位置，输入 **50%–200%** 的缩放比例即可实时预览。
+- **陆战剩余时间**　终端结合已识别的双方名单和地图可见单位估算剩余时间。名单不完整时，估算会有偏差。
+- **聊天翻译**　可将非中文聊天翻译为中文。默认关闭，开启后待翻译文本会发送给你选择的翻译服务。
+
+### 飞行仪表与手机副屏
+
+「载具状态显示」提供两种姿态仪样式，其中一种让地平线保持水平、飞机图标随姿态倾斜。缺少地平仪读数时，推算出的姿态会标注「≈估算」。空战实时地图支持用鼠标中键设置终端火控点，显示水平距离和航迹角差。
+
+**电脑看空战图，手机保留陆战图。** 电脑和手机可分别选择「固定陆战地图」「固定空战地图」或「跟随载具」。例如，切换到飞机后，电脑可以跟随载具切图，手机仍显示地面队友的位置。
+
+1. 将手机和电脑接入同一局域网，在终端开启「手机显示」（默认关闭）。
+2. 用手机浏览器打开面板列出的局域网地址，即可只读查看地图、标点、轨迹和载具名单。支持拖动、双指缩放和断线自动重连。
+
+## 常见问题
+
+**进入对局后没有实时数据怎么办？**
+
+确认游戏正在运行，浏览器能打开 [本机 8111 接口](http://127.0.0.1:8111/)，再点顶栏「刷新重连」。如果地图已显示但敌我分组不准确，请核对右上角的游戏昵称。终端只读取本地战术接口，不注入游戏、不读取游戏内存、不修改游戏文件。能显示的信息取决于游戏接口提供的数据。
+
+**如何切换界面语言？**
+
+桌面和手机页面支持简体中文与英语。在「面板设置 → 界面语言」选择语言后重启终端。
+
+**如何用滚轮调整侧栏选项？**
+
+鼠标移到列表上即可滚动，到达边缘后继续滚动会带动侧栏。点击或用 `Tab` 选中滑块、下拉框后可用滚轮调值，移开鼠标即可停止调值。
+
+**换电脑前要备份什么？**
+
+备份程序目录里的 `data` 文件夹（个人地图、方案、界面偏好）和 `config.yaml`（包括游戏昵称）。完整便携包使用空白昵称和默认配置。
+
+**Windows 为什么提示未知发布者？**
+
+当前版本没有受信任的代码签名证书。可将 ZIP 的 SHA-256 与发布页同名的 `.sha256` 文件比对，确认下载文件是否一致。
+
+## 交流与反馈
+
+- **QQ 交流群**　`572188239`　打开 QQ 搜索群号，交流使用技巧、分享地图方案。
+- **[GitHub Issues](https://github.com/Fish-Fy/WTmonitorTerminal/issues)**　反馈问题时请附上终端版本、复现步骤、预期结果和实际表现。地图问题请补充地图名、任务类型和截图。
+- **诊断报告**　点击「诊断 → 复制诊断报告」可取得脱敏报告。程序打不开时可查看 `logs` 目录。分享前请检查截图和日志中的昵称、局域网地址等个人信息。
 
 ## 从源码运行
 
@@ -60,31 +102,17 @@ py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe main.py
 ~~~
 
-默认配置见 [config.example.yaml](config.example.yaml)。需要自定义时，将它复制为 config.yaml。昵称也可在程序内设置。程序运行后会将本地数据保存在 data 目录，实时地图来自游戏本地 8111 接口。预缓存地图库随 Windows 发布包提供。
+默认配置见 [config.example.yaml](config.example.yaml)。需要自定义时，将它复制为 `config.yaml`。预缓存地图库随 Windows 发布包提供。
 
-从源码运行时，如需启用历史热力图，从 [v1.2.1 完整便携包](https://github.com/Fish-Fy/WTmonitorTerminal/releases/download/v1.2.1/WTMonitorTerminal-v1.2.1-Windows-x64.zip) 取出 `_internal/heatmaps/heatmaps.zip`，放到源码目录下的 `data/heatmaps.zip`，保留 ZIP 原样。热力图由 WT-Heatmaps 提供，署名和 CC BY-NC-SA 4.0 许可见 [WT-Heatmaps.txt](assets/WT-Heatmaps.txt)。
+从源码运行时，如需启用历史热力图，从 [v1.2.2 完整便携包](https://github.com/Fish-Fy/WTmonitorTerminal/releases/download/v1.2.2/WTMonitorTerminal-v1.2.2-Windows-x64.zip) 取出 `_internal/heatmaps/heatmaps.zip`，放到源码目录下的 `data/heatmaps.zip`，保留 ZIP 原样。热力图由 WT-Heatmaps 提供，署名和 CC BY-NC-SA 4.0 许可见 [WT-Heatmaps.txt](assets/WT-Heatmaps.txt)。
 
-如需构建 Windows 可执行文件，先在虚拟环境安装 PyInstaller，再运行打包.bat。
+如需构建 Windows 可执行文件，先在虚拟环境安装 PyInstaller，再运行 `打包.bat`。
 
 ## 源码许可
 
 WTMonitorTerminal 的自有源码采用 [PolyForm Noncommercial License 1.0.0](LICENSE)。可按协议为非商业目的使用、修改和再分发。商业使用需另行获得授权。第三方组件和游戏素材适用各自的许可或权利声明。
 
-## 常见问题
-
-**打开后没有实时数据？**
-
-确认游戏正在运行、本地 8111 接口可访问，并等待进入有数据的场景。敌友识别还需先设置本人游戏昵称。
-
-**Windows 提示未知发布者？**
-
-当前版本没有受信任的代码签名证书，下载或首次运行时可能出现系统提示。可将 ZIP 的 SHA-256 与 Release 提供的校验文件比对，确认下载文件一致；校验值不等同于安全认证。
-
-**反馈问题时提供什么？**
-
-请提供软件版本、复现步骤、预期结果和截图。分享配置或截图前，先检查是否包含自己的昵称、局域网地址或其他个人信息。
-
-随包第三方组件许可保存在 `licenses` 目录，请保留该目录。
+随包第三方组件的许可保存在 `licenses` 目录，请保留该目录。
 
 ## 致谢
 
@@ -92,54 +120,90 @@ WTMonitorTerminal 由 Fish-Fy 开发和维护。感谢 [OpenAI Codex](https://gi
 
 感谢 **Maxim Zhuchkov（@maxsupermanhd）** 开发 WT-Heatmaps 并提供历史热力图。图像 © 2026 Flexcoral，转换为无损 WebP 后按 CC BY-NC-SA 4.0 分发。[作者](https://github.com/maxsupermanhd) · [WT-Heatmaps 项目](https://github.com/maxsupermanhd/wt-heatmaps) · [原始数据](https://thunder.nanachi.party/about#renders) · [许可条款](https://creativecommons.org/licenses/by-nc-sa/4.0/)
 
+---
+
 ## English
 
-WTMonitorTerminal is a Windows desktop tactical panel for War Thunder. It brings together map data, kill notifications, and flight instrument readings from the game's local interface at `127.0.0.1:8111`. You can place markers on the map and view the panel in a phone browser.
+WTMonitorTerminal brings War Thunder’s live map and battle roster to a second monitor or phone. You can also open a cached map offline, draw routes, and share plans with teammates.
+
+[Download for Windows x64](https://github.com/Fish-Fy/WTmonitorTerminal/releases/latest) · [Features](#main-features) · [Community and feedback](#community-and-feedback) · [简体中文](#下载与启动)
 
 ### Download and launch
 
-Download the latest Windows x64 ZIP. [Latest release](https://github.com/Fish-Fy/WTmonitorTerminal/releases/latest)
+> [!IMPORTANT]
+> For a first install or a manual reinstall, open **Assets** on the [latest release](https://github.com/Fish-Fy/WTmonitorTerminal/releases/latest) and choose the **full portable ZIP**, `WTMonitorTerminal-vX.Y.Z-Windows-x64.zip`. Files with `Update` in the name are for the built-in updater. The portable app includes its own Python runtime.
 
-1. Extract the entire ZIP to a writable folder. Keep the `_internal` and `licenses` folders.
-2. Double-click `WTMonitorTerminal.exe`. The package runs without a separate Python installation.
-3. Select **Set nickname** at the top right and enter your in-game nickname. You can change it later with **Edit nickname**.
-4. While War Thunder is running, the terminal automatically reads any data available through the local interface on port 8111. You can use cached maps for planning when live data is unavailable.
+1. Extract the entire ZIP to a writable folder. Keep `_internal` and `licenses` alongside `WTMonitorTerminal.exe`, then double-click the executable.
+2. Select **Set nickname** at the top right and enter your in-game name so the terminal can identify you in the roster.
+3. Enter a battle to load live data from `127.0.0.1:8111`, or open **Map library** to plan offline.
 
-WTMonitorTerminal supports Windows x64. Use the Windows x64 ZIP attached to the release to run the packaged application. Clone or download the current source from the repository home page.
-
-Existing portable installations can use Check for Updates. Starting with v1.1.6, the updater can reuse matching runtime files for a lightweight update and fall back to the full program update.
+Already using the portable app? Select **Check for updates**. The updater can reuse matching runtime files for a smaller download and fall back to the full update package.
 
 ### Main features
 
-- Live tactical map with movement trails, spawn points, and capture zones.
-- Scroll lists under the pointer. At the edge of a list, scrolling continues in the sidebar. Click or Tab into a control to adjust its value with the wheel. Moving away stops wheel edits.
-- The base map and heatmap have independent opacity settings.
-- Historical ground battle heatmaps with opacity, contrast, and red and blue intensity controls in Map Display and Map Library.
-- Ground battle time estimates based on the detected rosters and units visible on the map.
-- Diagnostics can copy a redacted report. If the app cannot open, check the logs in the `logs` folder and share them after confirming they contain no private information.
-- Middle-click the live air map to place a terminal fire-control marker with distance and ground-track deviation.
-- Map caching and library management, including manual map naming and duplicate map cleanup.
-- Fixed Crop uses the live map's grid and distance scale. The map library can preview known mission boundaries.
-- Grid callouts flash on the map, and air raid callouts with a bearing display the direction at the map edge.
-- Optional Chinese translation of non-Chinese chat. When enabled, text selected for translation is sent to the chosen provider.
-- Map markers, links, and route planning, with offline editing.
-- Bind a marker plan to multiple missions on the same map, or copy a share code. When importing, select the map first, then preview the markers and routes.
-- In-match vehicle identification, friendly and enemy grouping, and kill counts. Your own entry appears under **Allies**, using your squadron tag when available.
-- Optional highlighting for players who destroyed you. The highlight lasts until the end of the match.
-- Flight instruments and two attitude indicator styles, including one in which the aircraft tilts while the horizon stays level.
-- A read-only map and roster in a phone browser on the same local network. PC and phone can independently stay on the ground map, stay on the air map, or follow the vehicle. Phone display is off by default.
+#### Live map and historical heatmaps
 
-### Interface language
+| View | What you can do |
+| --- | --- |
+| Battle map | See movement trails, spawn points, and capture zones. Choose **Follow player** to keep yourself in view or **Fixed crop** to frame the battlefield using its grid and distance scale. |
+| Callouts | Grid squares flash when called out. Air raid calls with a bearing show the angle at the edge of the map. |
+| Ground spawn detection zones | Overlapping zones on the same side appear as one area. Hatching moves with the map as you pan. Some boundaries are estimates. |
+| Historical activity | Enable the heatmap in **Map display** or **Map library**. Adjust base map and heatmap opacity separately, then tune contrast and the intensity of each color. |
 
-Starting with v1.1.1, the desktop terminal and phone view support Simplified Chinese and English. Open **Panel settings → Interface language** (**面板设置 → 界面语言** in Chinese), select **English**, and restart the terminal. You can search the map library for public maps by their Chinese or English names. The kill feed automatically recognizes supported combat messages in both languages.
+The portable package includes **229 maps** and **55 historical ground battle heatmaps** from [WT-Heatmaps](https://github.com/maxsupermanhd/wt-heatmaps). Search the library in English or Chinese, preview known mission boundaries, rename and categorize maps, or merge duplicate entries.
 
-### Data and usage
+#### Offline plans and share codes
 
-The terminal runs externally and reads game data only through the local tactical interface. It does not inject code into the game, read game memory, or modify game files. The information it can display depends on what the game exposes through that interface.
+Keep several plans for one map. For example, save common meeting points in one plan and overlay the routes for a particular mission. When you return to the map, the terminal tries to restore your previous selection and overlays.
 
-The full portable package ships with a blank nickname and default settings. It includes 229 maps with base images, thumbnails, and available public mission layouts, along with 55 historical heatmaps. After first use, the terminal stores personal maps, plans, and interface preferences in the program folder's `data` directory. It stores your nickname in `config.yaml`.
+1. **Draw** · Right-click an empty area to add a marker or draw a zone. Hold `Shift` and click to add a marker quickly. Select a marker and `Shift`-click another to connect them. Links move with their endpoints.
+2. **Choose missions** · Assign a plan to one or more missions on the same map. Clear all selections to make the plan available for every mission on that map.
+3. **Share** · Select **Copy share code**. Your teammate can choose the same map, select **Import share code**, and check the preview before saving. Codes include markers, links, and zones. The map, mission assignments, labels, and notes stay local.
 
-To use the phone view, enable it in the terminal and open the local network address shown in the panel.
+#### Battle roster and notifications
+
+- **Battle Roster** uses supported English and Chinese combat messages to identify players and vehicles, group players by side, and count kills. Your entry appears under **Allies**, with your squadron tag when available. You can highlight players who knocked you out for the rest of the battle.
+- **Nation assist** is off by default. It uses vehicle nations to infer unknown players’ sides. A kill between human players using vehicles of the same nation clears these inferences and disables the feature for the rest of the battle.
+- **Combat Notifications** include kill streaks, nearby allied losses, and vehicle information. Only player kills count toward streaks. Under **Panel settings → Combat Notifications → Popup position and size**, choose a monitor, position the alerts, and enter a scale from **50% to 200%** with a live preview.
+- **Ground battle time estimates** use the detected rosters and visible units. Incomplete rosters can affect the estimate.
+- **Chat translation** can translate non-Chinese messages into Chinese. It is off by default. When enabled, it sends the selected text to your chosen translation provider.
+
+#### Flight instruments and phone view
+
+Choose either of two attitude indicators under **Flight instruments**. One keeps the horizon level while the aircraft symbol banks. When direct readings are unavailable, the panel labels estimated attitudes **EST**. Middle-click the live air map to place a terminal fire-control marker with horizontal distance and ground-track deviation.
+
+The PC and phone can each use **Follow vehicle**, **Use ground map**, or **Use air map**. For example, keep the ground map on your phone while the desktop switches to the air map when you fly.
+
+1. Connect both devices to the same local network and enable **Phone view** on the desktop. It is off by default.
+2. Open the address shown in the panel in your phone browser. The read-only view shows the map, markers, trails, and roster. It supports panning, pinch-to-zoom, and automatic reconnection.
+
+### Frequently asked questions
+
+**Why is there no live data?**
+
+With War Thunder running, check that the [local interface](http://127.0.0.1:8111/) opens in your browser, enter a battle, and select **Refresh / reconnect**. If the map loads but team identification looks wrong, check your nickname. The terminal only reads game data exposed by the local interface. It does not inject code, read game memory, or modify game files.
+
+**How do I change the language?**
+
+The desktop and phone views support Simplified Chinese and English. Open **面板设置 → 界面语言** (**Panel settings → Interface language**), choose **English**, and restart the terminal.
+
+**How do I use the mouse wheel in the sidebar?**
+
+Scroll over a list to move through it, then keep scrolling at its edge to move the sidebar. Click or `Tab` into a slider or dropdown to adjust it with the wheel. Move the pointer away to stop adjusting it.
+
+**What should I back up?**
+
+Keep the `data` folder for personal maps, plans, and preferences, plus `config.yaml` for your nickname and settings. The portable package ships with a blank nickname and default settings.
+
+**Why does Windows show an unknown publisher warning?**
+
+The current build has no trusted code-signing certificate. To verify download integrity, compare the ZIP’s SHA-256 hash with the matching `.sha256` file on the release page.
+
+### Community and feedback
+
+- **QQ group** · Search for `572188239` in QQ to discuss the app and exchange map plans.
+- **[GitHub Issues](https://github.com/Fish-Fy/WTmonitorTerminal/issues)** · Include the version, steps to reproduce, and expected and actual results. For map issues, include the map name, mission type, and a screenshot.
+- **Diagnostics** · Select **Diagnostics → Copy diagnostic report** for a redacted report. If the app cannot open, check the `logs` folder. Review screenshots and logs for nicknames, local addresses, and other personal details before sharing.
 
 ### Run from source
 
@@ -151,29 +215,15 @@ py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe main.py
 ~~~
 
-See [config.example.yaml](config.example.yaml) for defaults. Copy it to config.yaml to customize settings, or set your nickname in the app. The app stores local data under data and reads live maps from the game's local interface on port 8111. The pre-cached map library ships with the Windows release.
+See [config.example.yaml](config.example.yaml) for defaults. Copy it to `config.yaml` to customize settings. The pre-cached map library ships with the Windows release.
 
-To enable historical heatmaps when running from source, copy `_internal/heatmaps/heatmaps.zip` from the [v1.2.1 full portable package](https://github.com/Fish-Fy/WTmonitorTerminal/releases/download/v1.2.1/WTMonitorTerminal-v1.2.1-Windows-x64.zip) to `data/heatmaps.zip` in the source directory. Keep the inner ZIP intact. See [WT-Heatmaps.txt](assets/WT-Heatmaps.txt) for attribution and the CC BY-NC-SA 4.0 license.
+To enable historical heatmaps when running from source, copy `_internal/heatmaps/heatmaps.zip` from the [v1.2.2 full portable package](https://github.com/Fish-Fy/WTmonitorTerminal/releases/download/v1.2.2/WTMonitorTerminal-v1.2.2-Windows-x64.zip) to `data/heatmaps.zip` in the source directory. Keep the inner ZIP intact. See [WT-Heatmaps.txt](assets/WT-Heatmaps.txt) for attribution and the CC BY-NC-SA 4.0 license.
 
-To build the Windows executable, install PyInstaller in the virtual environment and run 打包.bat.
+To build the Windows executable, install PyInstaller in the virtual environment and run `打包.bat`.
 
 ### Source code license
 
 The original WTMonitorTerminal source code is licensed under the [PolyForm Noncommercial License 1.0.0](LICENSE) for noncommercial use, modification, and redistribution under its terms. Commercial use requires separate permission. Third-party components and game assets are subject to their respective licenses or rights notices.
-
-### Frequently asked questions
-
-**Why is there no live data after I open the terminal?**
-
-Make sure War Thunder is running and the local interface on port 8111 is reachable. Then enter a game session that provides live data. Set your in-game nickname to enable friendly and enemy identification.
-
-**Why does Windows show an unknown publisher warning?**
-
-The current version uses no trusted code-signing certificate, so Windows may show a prompt during download or on first launch. Compare the ZIP's SHA-256 hash with the checksum file attached to the release to confirm that the files match. A matching checksum verifies the file's integrity. Code-signing trust is separate.
-
-**What should I include in a bug report?**
-
-Include your software version, steps to reproduce the issue, the expected result, and screenshots. Before sharing settings or screenshots, check for your in-game nickname, local network addresses, and any other personal information.
 
 Keep the `licenses` directory, which contains the licenses for the third-party components shipped with the program.
 
