@@ -132,7 +132,8 @@ class WTClient:
     async def fetch_gamechat(self, last_id: int = 0) -> list:
         r = await self._get("/gamechat", params={"lastId": int(last_id)})
         r.raise_for_status()
-        return r.json() if r.content.strip() else []
+        # The game can emit literal control characters inside JSON strings in chat messages.
+        return r.json(strict=False) if r.content.strip() else []
 
     async def fetch_map_objects(self) -> list:
         r = await self._get("/map_obj.json")

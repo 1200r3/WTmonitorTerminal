@@ -78,7 +78,7 @@ def main() -> int:
     from src.ui.main_window import MainWindow
     from src.ui.theme import app_qss
     from src.config import load_config
-    from src.agent.bundled_maps import install_sun_city, install_task_crops
+    from src.agent.bundled_maps import install_cologne, install_sun_city, install_task_crops
     from src.updater import mark_started, read_version
 
     resources = resource_root()
@@ -100,6 +100,7 @@ def main() -> int:
     checks = diagnostics.run_startup_checks(root=ROOT, resources=resources, config_path=config_path,
                                             cfg=cfg, data_root=ROOT / cfg.data_dir)
     install_sun_city(ROOT / cfg.data_dir, resources)
+    install_cologne(ROOT / cfg.data_dir, resources)
     install_task_crops(ROOT / cfg.data_dir, resources)
     win = MainWindow(cfg, root=ROOT, update_resources=resources, update_version=version,
                      diagnostic_version=version or "source")

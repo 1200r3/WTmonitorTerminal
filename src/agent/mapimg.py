@@ -6,7 +6,7 @@ import json
 import logging
 import math
 import os
-from stat import S_ISREG
+from stat import FILE_ATTRIBUTE_REPARSE_POINT, S_ISREG
 import tempfile
 import threading
 import time
@@ -472,9 +472,24 @@ def _cache_dirs(data_root: Path) -> list[Path]:
     if not root.is_dir():
         return []
     root = root.resolve()
-    return [d for d in sorted(root.iterdir(), key=lambda p: p.name.casefold())
-            if d.is_dir() and not d.name.startswith(".") and d.name not in DUP_SKIP
-            and not d.is_symlink() and not d.is_junction() and d.resolve().parent == root]
+    dirs: list[Path] = []
+    with os.scandir(root) as entries:
+        for entry in entries:
+            name = entry.name
+            if name.startswith(".") or name in DUP_SKIP:
+                continue
+            try:
+                if entry.is_symlink() or entry.is_junction() or not entry.is_dir(follow_symlinks=False):
+                    continue
+                if os.name == "nt" and (
+                        getattr(entry.stat(follow_symlinks=False), "st_file_attributes", 0)
+                        & FILE_ATTRIBUTE_REPARSE_POINT):
+                    continue
+            except OSError:
+                continue
+            dirs.append(Path(entry.path))
+    dirs.sort(key=lambda path: path.name.casefold())
+    return dirs
 
 
 def library_snapshot(data_root: Path) -> tuple:

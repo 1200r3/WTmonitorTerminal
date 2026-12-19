@@ -360,6 +360,7 @@ def main():
     (stage / "config.yaml").write_text(config, encoding="utf-8")
     package_data = [("config.yaml", "."), ("src/web/static", "src/web/static")]
     for asset in ("assets/app.ico", "assets/spawn-detection.json",
+                  "assets/replays.zip",
                   "assets/fonts/rajdhani/Rajdhani-Bold.ttf",
                   "assets/fonts/rajdhani/OFL.txt"):
         destination = stage / asset

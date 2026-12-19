@@ -791,6 +791,8 @@ class MainWindow(FramelessWindow):
     def _refresh_heatmap(self):
         prefs = self.ui_prefs
         enabled = prefs.heatmap_library if self._library_mode else prefs.heatmap_live
+        if getattr(self.map_view, "replay_workspace", None) is not None:
+            enabled = False
         level, info, texture, offline = self._heatmap_target
         selection = self._heatmaps.select(level, failed_custom=self._failed_custom_heatmap) if enabled else None
         self._heatmap_selection = selection
@@ -836,7 +838,7 @@ class MainWindow(FramelessWindow):
         event = code, selection.source, selection.reason
         if event != self._last_heatmap_diagnostic:
             self._last_heatmap_diagnostic = event
-            log.log(logging.INFO if code == "HEATMAP_READY" else logging.WARNING,
+            log.log(logging.INFO if code in ("HEATMAP_READY", "HEATMAP_NO_MAP") else logging.WARNING,
                     "热力图：%s（来源 %s%s）", code, selection.source,
                     f"，原因 {selection.reason}" if selection.reason else "")
 
@@ -1131,6 +1133,8 @@ class MainWindow(FramelessWindow):
         self.sidebar_buttons["phone"].set_label(tr("手机显示 · 已开启") if mirror and mirror.running else tr("手机显示"))
 
     def _show_sidebar(self, key: str) -> None:
+        if key != "library" and "library" in self.sidebar_pages:
+            self.sidebar_pages["library"].analysis.setChecked(False)
         if key == "live":
             page = self.live_scroll
         else:
@@ -1162,7 +1166,7 @@ class MainWindow(FramelessWindow):
                 page.refresh()
         scheme_box = self.panels["schemes"]
         if key == "library":
-            page.layout().insertWidget(0, scheme_box)
+            page.layout().insertWidget(1, scheme_box)
             scheme_box.setVisible(True)
         elif key == "live":
             self.right_vbox.insertWidget(2, scheme_box)
@@ -1620,7 +1624,7 @@ class MainWindow(FramelessWindow):
         if status in FINISHED_MISSION_STATUSES:
             self._ticket_mission_finished = True
             self.map_view.set_ticket_eta(None)
-        elif status == "running":
+        elif status in ("running", "in_progress"):
             self._ticket_mission_finished = False
             self._refresh_ticket_eta()
 

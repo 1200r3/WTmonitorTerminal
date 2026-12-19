@@ -11,6 +11,7 @@ import time
 import unicodedata
 
 import httpx
+from .chat_phrases import EXTRA_PHRASES
 from PySide6.QtCore import QThread, Signal
 from .translation_services import PROVIDERS, PRIORITY, TranslationError, translate_text, translation_response
 
@@ -20,6 +21,12 @@ log = logging.getLogger(__name__)
 def clean_chat(text: str) -> str:
     text = html.unescape(re.sub(r"</?color(?:=[^>]*)?>", "", text, flags=re.I))
     return "".join(c for c in text if unicodedata.category(c) != "Cf").strip()
+
+
+def clean_translation_text(text: str) -> str:
+    """Translation-only cleanup; the displayed ChatMessage stays untouched."""
+    text = "".join(c for c in text if c in "\r\n\t" or unicodedata.category(c) != "Cc")
+    return re.sub(r"[ \r\n\t]+", " ", text).strip()
 
 
 def needs_translation(text: str) -> bool:
@@ -60,6 +67,98 @@ TERMS = {"gg": "打得好／好局", "gl": "祝好运", "hf": "玩得开心", "g
          "cap": "战斗空中巡逻（CAP）", "fox 1": "发射半主动雷达制导导弹（Fox 1）",
          "fox 2": "发射红外制导导弹（Fox 2）", "fox 3": "发射主动雷达制导导弹（Fox 3）"}
 
+# 只匹配整句的常用战术短句；键在构建查表时统一规范化，避免子串误译。
+PHRASES = {
+    # Español
+    "ayuda": "请求帮助", "necesito ayuda": "我需要帮助", "atención": "注意", "cuidado": "小心",
+    "cúbreme": "掩护我", "retrocede": "后撤", "gracias": "谢谢", "lo siento": "对不起",
+    "perdón": "抱歉", "avión enemigo": "敌机", "bien hecho": "干得好", "entiendo": "明白",
+    "espera": "等等", "toma cobertura": "寻找掩护", "reagrupa": "集合", "fuego": "开火",
+    # Deutsch
+    "hilfe": "请求帮助", "ich brauche hilfe": "我需要帮助", "achtung": "注意", "vorsicht": "小心",
+    "deck mich": "掩护我", "decke mich": "掩护我", "rückzug": "后撤", "zieh dich zurück": "后撤",
+    "danke": "谢谢", "vielen dank": "非常感谢", "entschuldigung": "对不起", "tut mir leid": "很抱歉",
+    "feindflugzeug": "敌机", "feindliche flugzeuge": "敌机", "gut gemacht": "干得好",
+    "verstanden": "明白", "warte": "等等", "angriff": "进攻",
+    # Français
+    "aide": "请求帮助", "j'ai besoin d'aide": "我需要帮助", "attention": "注意",
+    "fais attention": "小心", "couvre-moi": "掩护我", "replie-toi": "后撤", "merci": "谢谢",
+    "désolé": "对不起", "avion ennemi": "敌机", "bien joué": "干得好", "compris": "明白",
+    "attends": "等等", "à l'attaque": "进攻",
+    # Português
+    "ajuda": "请求帮助", "preciso de ajuda": "我需要帮助", "atenção": "注意",
+    "tome cuidado": "小心", "cobre-me": "掩护我", "recuar": "后撤", "obrigado": "谢谢",
+    "desculpa": "对不起", "desculpe": "对不起", "avião inimigo": "敌机", "bem feito": "干得好",
+    "entendido": "明白", "obrigada": "谢谢", "ataque": "进攻",
+    # Italiano
+    "aiuto": "请求帮助", "ho bisogno di aiuto": "我需要帮助", "attenzione": "注意",
+    "stai attento": "小心", "coprimi": "掩护我", "ritirati": "后撤", "grazie": "谢谢",
+    "mi dispiace": "对不起", "scusa": "抱歉", "aereo nemico": "敌机", "ben fatto": "干得好",
+    "capito": "明白", "aspetta": "等等", "attacca": "进攻",
+    # Русский
+    "помощь": "请求帮助", "нужна помощь": "需要帮助", "мне нужна помощь": "我需要帮助",
+    "внимание": "注意", "осторожно": "小心", "прикрой меня": "掩护我", "отступаем": "后撤",
+    "назад": "后撤", "спасибо": "谢谢", "извини": "对不起", "извините": "对不起",
+    "вражеский самолёт": "敌机", "хорошо сделано": "干得好", "понял": "明白",
+    "подожди": "等等", "в атаку": "进攻",
+    # Polski
+    "pomoc": "请求帮助", "potrzebuję pomocy": "我需要帮助", "uwaga": "注意", "ostrożnie": "小心",
+    "osłoń mnie": "掩护我", "wycofaj się": "后撤", "dziękuję": "谢谢", "przepraszam": "对不起",
+    "samolot wroga": "敌机", "wrogie samoloty": "敌机", "dobra robota": "干得好",
+    "rozumiem": "明白", "czekaj": "等等", "do ataku": "进攻",
+    # Türkçe
+    "yardım": "请求帮助", "yardım edin": "请帮帮我", "yardıma ihtiyacım var": "我需要帮助",
+    "dikkat": "注意", "dikkatli ol": "小心", "beni koru": "掩护我", "geri çekil": "后撤",
+    "teşekkürler": "谢谢", "sağ ol": "谢谢", "özür dilerim": "对不起", "düşman uçağı": "敌机",
+    "aferin": "干得好", "anladım": "明白", "bekle": "等等", "saldır": "进攻",
+    # 日本語
+    "助けて": "请求帮助", "助けが必要": "需要帮助", "気をつけて": "小心", "危ない": "危险",
+    "援護して": "掩护我", "下がって": "后撤", "ありがとう": "谢谢", "ごめんなさい": "对不起",
+    "敵機だ": "有敌机", "よくやった": "干得好", "わかった": "明白", "待って": "等等",
+    "攻撃して": "进攻",
+    # 한국어
+    "도와주세요": "请求帮助", "도움이 필요해요": "需要帮助", "조심해": "小心", "주의": "注意",
+    "엄호해": "掩护我", "후퇴해": "后撤", "감사합니다": "谢谢", "죄송합니다": "对不起",
+    "적기": "敌机", "적기 발견": "发现敌机", "잘했어": "干得好", "알겠어": "明白",
+    "잠깐만": "等等", "공격해": "进攻",
+}
+
+_HAN_RE = re.compile(r"[\u3400-\u9fff\U00020000-\U0003134f]")
+_COORD_SUFFIX = re.compile(r"(?:\s*\[[a-z]\d{1,3}\])+\s*$", re.I)
+_EDGE_PUNCT = " \t\r\n.?!,;:¿¡。！？，；：、…\"'“”‘’「」؟،"
+
+
+def _normalize_phrase(text: str) -> str:
+    text = unicodedata.normalize("NFC", text)
+    # Turkish dotted/dotless i and Russian ё are folded for case-insensitive matching.
+    text = text.replace("İ", "i").replace("ı", "i")
+    text = text.lower().replace("ё", "е")
+    text = re.sub(r"\s+", " ", text)
+    return text.strip(_EDGE_PUNCT)
+
+
+_LOCAL_PHRASES = {_normalize_phrase(key): value
+                  for key, value in (EXTRA_PHRASES | PHRASES | TERMS).items()}
+
+
+def _split_coords(text: str) -> tuple[str, str]:
+    trimmed = text.rstrip(_EDGE_PUNCT)
+    match = _COORD_SUFFIX.search(trimmed)
+    if not match or not trimmed[:match.start()].strip():
+        return text, ""
+    return trimmed[:match.start()], match.group(0).strip()
+
+
+def local_translation(text: str) -> str | None:
+    """Match a whole known short phrase locally, preserving optional [f3] coordinates."""
+    if not isinstance(text, str):
+        return None
+    body, coords = _split_coords(text)
+    translated = _LOCAL_PHRASES.get(_normalize_phrase(body))
+    if translated is None:
+        return None
+    return f"{translated} {coords}" if coords else translated
+
 
 class ChatTranslator(QThread):
     translated = Signal(int, object, str)
@@ -83,10 +182,13 @@ class ChatTranslator(QThread):
             self._condition.notify_all()
 
     def submit(self, message: ChatMessage) -> None:
-        if not needs_translation(message.text):
+        key = clean_translation_text(message.text)
+        # Only exact local matches may bypass the Chinese chat filter.
+        local = local_translation(key)
+        if not local and not needs_translation(key):
             return
         with self._condition:
-            self._pending.append((self._generation, time.monotonic(), message))
+            self._pending.append((self._generation, time.monotonic(), message, key, local))
             self._condition.notify_all()
 
     def stop(self) -> None:
@@ -113,14 +215,14 @@ class ChatTranslator(QThread):
                             generation = self._generation
                     if self._stopping:
                         return
-                    epoch, created, message = self._pending.popleft()
+                    epoch, created, message, key, local = self._pending.popleft()
                 if epoch != self.generation or time.monotonic() - created > 20:
                     continue
                 if generation != epoch:
                     generation = epoch
                     cache.clear()
-                key = message.text
-                local = TERMS.get(key.lower().strip(" .!?"))
+                if not key:
+                    continue
                 translated, selected = (local, "") if local else cache.get(key, (None, ""))
                 if not translated:
                     for provider in PRIORITY:
@@ -148,10 +250,15 @@ class ChatTranslator(QThread):
                             text, detected = translate_text(client, provider, key)
                             if detected.lower().startswith("zh"):
                                 # The service identified a Chinese message missed by the local filter.
-                                break
-                            translated = clean_chat(text)
-                            if not translated:
+                                continue
+                            candidate = clean_chat(text)
+                            if not candidate:
                                 raise TranslationError("翻译服务返回空内容")
+                            # Untranslated echoes and non-Chinese output are not failures; try the next service.
+                            if (_normalize_phrase(candidate) == _normalize_phrase(key)
+                                    or not _HAN_RE.search(candidate)):
+                                continue
+                            translated = candidate
                             selected = provider
                             if provider in failing:
                                 failing.discard(provider)

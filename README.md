@@ -37,7 +37,9 @@
 | 陆战出生点亮区 | 同阵营重叠区域会合并显示。拖动地图时，斜纹跟随地图移动。部分边界为估算值。 |
 | 历史活动分布 | 在「地图显示」或「地图库」里开启热力图。底图和热力图可分别调整透明度，还能调节对比度及红、蓝两色的强度。 |
 
-完整便携包内置 **229 张地图**和 **55 张陆战历史热力图**。在「地图库」用中文或英文搜地图，可预览已收录的任务范围、给地图改名、修改分类或合并重复底图。历史热力图来自 [WT-Heatmaps](https://github.com/maxsupermanhd/wt-heatmaps)，只有收录的地图可以叠加。
+在地图库选中地图，切换到「回放分析」，即可查看 55 张地图、246 个任务中的 2,006 场匿名对局。红圆标出击杀位置，蓝方块标出阵亡位置。框选区域可查看交战双方，支持按出生侧、时间、BR 和载具筛选。出生侧根据路线推断，时间轴到最后一次交战为止。
+
+完整便携包内置 **231 张地图**和 **55 张陆战历史热力图**。在「地图库」用中文或英文搜地图，可预览已收录的任务范围、给地图改名、修改分类或合并重复底图。历史热力图来自 [WT-Heatmaps](https://github.com/maxsupermanhd/wt-heatmaps)，只有收录的地图可以叠加。
 
 ### 离线标点与方案分享
 
@@ -104,7 +106,9 @@ py -3.12 -m venv .venv
 
 默认配置见 [config.example.yaml](config.example.yaml)。需要自定义时，将它复制为 `config.yaml`。预缓存地图库随 Windows 发布包提供。
 
-从源码运行时，如需启用历史热力图，从 [v1.2.2 完整便携包](https://github.com/Fish-Fy/WTmonitorTerminal/releases/download/v1.2.2/WTMonitorTerminal-v1.2.2-Windows-x64.zip) 取出 `_internal/heatmaps/heatmaps.zip`，放到源码目录下的 `data/heatmaps.zip`，保留 ZIP 原样。热力图由 WT-Heatmaps 提供，署名和 CC BY-NC-SA 4.0 许可见 [WT-Heatmaps.txt](assets/WT-Heatmaps.txt)。
+从源码运行或打包公开版时，请从完整便携包复制 `_internal/assets/replays.zip` 到 `assets/replays.zip`，并将 `data/maps` 复制到空白数据目录用于查看底图。
+
+从源码运行时，如需启用历史热力图，从 [v1.2.3 完整便携包](https://github.com/Fish-Fy/WTmonitorTerminal/releases/download/v1.2.3/WTMonitorTerminal-v1.2.3-Windows-x64.zip) 取出 `_internal/heatmaps/heatmaps.zip`，放到源码目录下的 `data/heatmaps.zip`，保留 ZIP 原样。热力图由 WT-Heatmaps 提供，署名和 CC BY-NC-SA 4.0 许可见 [WT-Heatmaps.txt](assets/WT-Heatmaps.txt)。
 
 如需构建 Windows 可执行文件，先在虚拟环境安装 PyInstaller，再运行 `打包.bat`。
 
@@ -150,7 +154,9 @@ Already using the portable app? Select **Check for updates**. The updater can re
 | Ground spawn detection zones | Overlapping zones on the same side appear as one area. Hatching moves with the map as you pan. Some boundaries are estimates. |
 | Historical activity | Enable the heatmap in **Map display** or **Map library**. Adjust base map and heatmap opacity separately, then tune contrast and the intensity of each color. |
 
-The portable package includes **229 maps** and **55 historical ground battle heatmaps** from [WT-Heatmaps](https://github.com/maxsupermanhd/wt-heatmaps). Search the library in English or Chinese, preview known mission boundaries, rename and categorize maps, or merge duplicate entries.
+Select a map and open Replay Analysis to explore 2,006 anonymized battles across 55 maps and 246 missions. Drag over an area to see both ends of engagements. Filter by spawn side, time, BR or vehicle. Spawn sides are inferred and the timeline ends at the last recorded engagement.
+
+The portable package includes **231 maps** and **55 historical ground battle heatmaps** from [WT-Heatmaps](https://github.com/maxsupermanhd/wt-heatmaps). Search the library in English or Chinese, preview known mission boundaries, rename and categorize maps, or merge duplicate entries.
 
 #### Offline plans and share codes
 
@@ -217,7 +223,9 @@ py -3.12 -m venv .venv
 
 See [config.example.yaml](config.example.yaml) for defaults. Copy it to `config.yaml` to customize settings. The pre-cached map library ships with the Windows release.
 
-To enable historical heatmaps when running from source, copy `_internal/heatmaps/heatmaps.zip` from the [v1.2.2 full portable package](https://github.com/Fish-Fy/WTmonitorTerminal/releases/download/v1.2.2/WTMonitorTerminal-v1.2.2-Windows-x64.zip) to `data/heatmaps.zip` in the source directory. Keep the inner ZIP intact. See [WT-Heatmaps.txt](assets/WT-Heatmaps.txt) for attribution and the CC BY-NC-SA 4.0 license.
+For replay analysis and public builds, copy `_internal/assets/replays.zip` from the full portable package to `assets/replays.zip`. Copy `data/maps` to a fresh data directory for map backgrounds.
+
+To enable historical heatmaps when running from source, copy `_internal/heatmaps/heatmaps.zip` from the [v1.2.3 full portable package](https://github.com/Fish-Fy/WTmonitorTerminal/releases/download/v1.2.3/WTMonitorTerminal-v1.2.3-Windows-x64.zip) to `data/heatmaps.zip` in the source directory. Keep the inner ZIP intact. See [WT-Heatmaps.txt](assets/WT-Heatmaps.txt) for attribution and the CC BY-NC-SA 4.0 license.
 
 To build the Windows executable, install PyInstaller in the virtual environment and run `打包.bat`.
 

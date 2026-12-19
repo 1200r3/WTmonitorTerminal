@@ -152,6 +152,22 @@ def _scaled_tank_match(zones, spawns, layouts):
     return matches[0] if len(matches) == 1 else None
 
 
+def _default_spawn_areas(task):
+    """Keep mode intersections unless full arcade/realistic areas match tank slots."""
+    arcade = tuple(task.spawn_by_mode.get("arcade", ()))
+    realistic = task.spawn_by_mode.get("realistic", ())
+    hardcore = task.spawn_by_mode.get("hardcore", ())
+    full = set(arcade)
+    markers = sum(kind == "respawn_base_tank" for kind, _, _ in task.spawns)
+    if (full and full == set(realistic) and hardcore
+            and set(hardcore) < full and markers == len(full)):
+        return arcade
+    samples = tuple(task.spawn_by_mode.values())
+    if not samples:
+        return ()
+    return tuple(area for area in samples[0] if all(area in s for s in samples[1:]))
+
+
 def prepare(layouts, public_image=None):
     """Equivalent difficulty variants of the same mission share one scheme scope."""
     by_index = [None] * len(layouts)
@@ -191,9 +207,7 @@ def prepare(layouts, public_image=None):
         by_index[index] = task
     for variants in groups.values():
         for task in variants:
-            samples = tuple(task.spawn_by_mode.values())
-            if samples:
-                task.spawn_areas = tuple(area for area in samples[0] if all(area in s for s in samples[1:]))
+            task.spawn_areas = _default_spawn_areas(task)
     return by_index
 
 

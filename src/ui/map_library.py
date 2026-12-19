@@ -301,7 +301,26 @@ class MapLibrarySidebar(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         self.editor = MapLibraryDialog(win, self, embedded=True)
+        self.analysis = QPushButton(tr("回放分析"))
+        self.analysis.setCheckable(True)
+        self.analysis.toggled.connect(self._switch_analysis)
+        self.replay = None
+        layout.addWidget(self.analysis)
         layout.addWidget(self.editor, 1)
+
+    def _switch_analysis(self, enabled):
+        win = self.editor.win
+        if enabled and self.replay is None:
+            from .replay_workspace import ReplayWorkspace
+            self.replay = ReplayWorkspace(win, self.editor)
+            self.layout().addWidget(self.replay, 1)
+        self.editor.setVisible(not enabled)
+        win.panels["schemes"].setVisible(not enabled)
+        self.analysis.setText(tr("返回地图浏览") if enabled else tr("回放分析"))
+        if enabled:
+            self.replay.enter()
+        elif self.replay:
+            self.replay.leave()
 
     def refresh(self):
         self.editor.refresh()

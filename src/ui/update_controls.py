@@ -51,7 +51,7 @@ def notes_dialog(window, title, summary, notes):
 
 def show_diagnostics(window):
     version = window.diagnostic_version or "source"
-    report = diagnostics.report(window.root, version)
+    report = diagnostics.report(window.root, version, window)
     dialog = QDialog(window)
     dialog.setWindowTitle(tr("诊断"))
     dialog.resize(660, 370)

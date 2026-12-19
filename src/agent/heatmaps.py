@@ -1,4 +1,5 @@
 """Read independent WT-Heatmaps packs and align them to the active map."""
+from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import Enum, auto
 from hashlib import sha256
@@ -6,6 +7,7 @@ import json
 from math import isfinite
 from pathlib import Path
 import re
+from types import MappingProxyType
 from zipfile import BadZipFile, ZipFile
 from zlib import error as ZlibError
 
@@ -58,6 +60,13 @@ class HeatmapSelection:
     reason: str | None = None
 
 
+@dataclass(frozen=True)
+class HeatmapInspection:
+    selection: HeatmapSelection
+    pack: Path | None
+    assets: Mapping[str, HeatmapAsset]
+
+
 class HeatmapArchive:
     def __init__(self, data_root: Path, resources: Path | None = None):
         self.path = data_root / HEATMAP_PACK
@@ -71,6 +80,17 @@ class HeatmapArchive:
         """Return the map asset and the status of the archive used to look it up."""
         selection = self.select(level)
         return selection.asset, selection.status
+
+    def inspect(self, level="", *, failed_custom=None) -> HeatmapInspection:
+        """Return the selected pack, its selection, and a read-only asset snapshot."""
+        selection = self.select(level, failed_custom=failed_custom)
+        pack = {"custom": self.path, "bundled": self.bundled_path}.get(selection.source)
+        assets = None
+        if selection.status is HeatmapPackStatus.READY and pack is not None:
+            status, assets = self._load(pack)
+            if status is not HeatmapPackStatus.READY:
+                assets = None
+        return HeatmapInspection(selection, pack, MappingProxyType(dict(assets or {})))
 
     def select(self, level, *, failed_custom=None):
         custom_status, custom_asset = self._lookup(self.path, level)
@@ -94,7 +114,7 @@ class HeatmapArchive:
             return HeatmapSelection(bundled_status, source="bundled")
         return HeatmapSelection(HeatmapPackStatus.MISSING)
 
-    def _lookup(self, pack, level):
+    def _load(self, pack):
         if pack is None:
             return HeatmapPackStatus.MISSING, None
         try:
@@ -112,7 +132,11 @@ class HeatmapArchive:
             self._cache[pack] = revision, assets
         if assets is None:
             return HeatmapPackStatus.UNREADABLE, None
-        return HeatmapPackStatus.READY, assets.get(level) if isinstance(level, str) else None
+        return HeatmapPackStatus.READY, assets
+
+    def _lookup(self, pack, level):
+        status, assets = self._load(pack)
+        return status, (assets.get(level) if status is HeatmapPackStatus.READY and isinstance(level, str) else None)
 
     def _read_manifest(self, pack, revision):
         try:

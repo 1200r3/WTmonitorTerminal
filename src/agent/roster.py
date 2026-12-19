@@ -73,7 +73,7 @@ _EN_SINGLE = re.compile(
 _AWARD_TITLE = re.compile(r'''["“「](?P<title>[^"”」]+)["”」][.!。！]?$''')
 _FIXED_KILL_AWARDS = {"双杀": 2, "三杀": 3, "double strike": 2, "triple strike": 3}
 _NUMBERED_KILL_AWARD = re.compile(
-    r"(?:(?:空中|地面|水面|海上)载具\s*([0-9]{1,4})\s*连杀"
+    r"(?:(?:(?:空中|地面|水面|海上)载具\s*)?([0-9]{1,4})\s*连杀"
     r"|(?:连杀|多杀|连续无伤歼敌|(?:(?:ground|water) )?multi strike|shadow strike streak)"
     r"\s*[:：]?\s*[×x]\s*([0-9]{1,4}))",
     re.IGNORECASE,

@@ -8,6 +8,7 @@ import logging
 import math
 import threading
 import time
+from dataclasses import dataclass
 from pathlib import Path
 from time import perf_counter
 from typing import Any
@@ -43,6 +44,32 @@ _SAME_IMAGE_GRACE_SEC = 3.0
 _SAME_IMAGE_RECHECK_SEC = 5.0
 _MAP_OBJECT_HZ = 8
 _SLOW_MAP_CACHE_MS = 200
+
+_MAP_REASON_OFFLINE = "未连接"
+_MAP_REASON_INVALID = "地图无效"
+_MAP_REASON_BASE_NOT_READY = "底图未就绪"
+_MAP_REASON_BASE_API_ERROR = "底图接口异常"
+_MAP_OUTCOME_NOT_REQUESTED = "未请求"
+_MAP_OUTCOME_EMPTY = "空响应"
+_MAP_OUTCOME_EMPTY_PARSED = "解析为空"
+_MAP_OUTCOME_ERROR = "异常"
+_MAP_OUTCOME_DISCARDED = "跨图复核丢弃"
+_MAP_OUTCOME_SENT = "已送出"
+
+
+@dataclass(frozen=True, slots=True)
+class MapObjectsSnapshot:
+    """每轮对象请求的诊断快照；整体替换、不复用、不修改，供其他线程安全读取。"""
+    at: float
+    connected: bool
+    map_ready: bool
+    requested: bool
+    not_requested_reason: str = ""
+    outcome: str = ""
+    raw_count: int = 0
+    parsed_count: int = 0
+    sent_count: int = 0
+    base_rejected_size: tuple[int, int] | None = None
 
 
 def report_poll_error(endpoint: str, error: BaseException) -> None:
@@ -183,6 +210,9 @@ class Poller(QThread):
         self.resume_dmg_id = 0
         self.resume_chat_cursor = 0
         self._inherit_cursors = False
+        self.map_objects_snapshot = MapObjectsSnapshot(
+            at=time.monotonic(), connected=False, map_ready=False, requested=False,
+            not_requested_reason=_MAP_REASON_OFFLINE, outcome=_MAP_OUTCOME_NOT_REQUESTED)
 
     def adopt_cursors(self, prev: "Poller") -> None:
         """接管上一个轮询线程的增量游标。只在线刷新用: 旧线程已经把这批事件发过 UI 了。"""
@@ -223,6 +253,8 @@ class Poller(QThread):
         recheck_image_at: float | None = None
         have_img = False
         map_ready = False                  # 对象必须归属到已确认的底图，换图下载失败时先等
+        map_unready_reason = _MAP_REASON_OFFLINE
+        rejected_base: tuple[int, int] | None = None
         mi_raw: dict[str, Any] = {}
         mi = MapInfo()                     # 本轮 /map_info 解析结果；取不到时保持无效默认值
         last_vehicle_type = ""
@@ -312,11 +344,16 @@ class Poller(QThread):
                         log.info("游戏接口无响应，转为离线探测（游戏关闭、回到桌面或接口卡顿）")
                         have_img = False       # 掉线/重开后底图与 gen 都不能信, 下一轮重新取
                         map_ready = False
+                        map_unready_reason = _MAP_REASON_OFFLINE
+                        rejected_base = None
                         mi_raw = {}
                         mi = MapInfo()
                         last_gen = None
                         seen_huds.clear()
                         checked_map_raw = None
+                        self._set_map_objects_snapshot(
+                            at=failed_at, connected=False, map_ready=False, requested=False,
+                            reason=_MAP_REASON_OFFLINE, outcome=_MAP_OUTCOME_NOT_REQUESTED)
                         self.connection_changed.emit(False)
                         self._emit_map_objects([], False)
                         continue                  # 掉线后马上回到短超时探活，不继续扇出请求
@@ -346,6 +383,7 @@ class Poller(QThread):
                 if now >= next_map:
                     next_map = now + period_map
                     map_ready = False
+                    rejected_base = None
                     try:
                         # 双图模式下，上一帧末尾复核过的几何可作为下一帧的起点。
                         raw = (checked_map_raw if checked_map_raw is not None
@@ -412,14 +450,22 @@ class Poller(QThread):
                                             pending_map = None
                                             recheck_image_at = None
                                 else:
+                                    rejected_base = (img.width(), img.height())
                                     log.warning("底图尺寸异常(%sx%s), 丢弃且不缓存",
                                                 img.width(), img.height())
                                     # 无法载入底图时，地图库只显示网格。
                                     # 失败只记日志，禁止为了记拒绝原因创建无底图目录。
                         map_ready = bool(scene_ready and have_img and last_sig == sig
                                          and last_gen == gen and last_view == view)
+                        if map_ready:
+                            map_unready_reason = ""
+                        elif not scene_ready or not mi.valid:
+                            map_unready_reason = _MAP_REASON_INVALID
+                        else:
+                            map_unready_reason = _MAP_REASON_BASE_NOT_READY
                     except Exception as error:
                         report_poll_error("/map_info.json + /map.img", error)
+                        map_unready_reason = _MAP_REASON_BASE_API_ERROR
 
                 if mi.valid and vehicle_type:
                     self.vehicle_type_observed.emit(vehicle_type)
@@ -432,29 +478,61 @@ class Poller(QThread):
                     break
                 if now >= next_objs:
                     next_objs = now + period_objs
-                    try:
-                        objs = parse_map_objects(await client.fetch_map_objects()) if map_ready else []
-                        checked = bool(map_ready and len(seen_huds) < 2)
-                        if objs and not checked:
-                            after_raw = await client.fetch_map_info()
-                            after = MapInfo.from_dict(after_raw)
-                            checked = (_pseudo_scene(after) == sig
-                                       and after.hud_type == mi.hud_type
-                                       and after.map_generation == mi.map_generation
-                                       and map_geometry(after) == view[1])
-                            if checked:
-                                checked_map_raw = after_raw
-                                checked_map_at = now
-                            else:
-                                objs = []
-                                map_ready = False
-                                checked_map_raw = None
-                                next_map = 0
-                        self._emit_map_objects(objs, checked)
-                    except Exception as error:
-                        report_poll_error("/map_obj.json", error)
-                        checked_map_raw = None
+                    if not map_ready:
+                        self._set_map_objects_snapshot(
+                            at=now, connected=True, map_ready=False, requested=False,
+                            reason=map_unready_reason or _MAP_REASON_BASE_NOT_READY,
+                            outcome=_MAP_OUTCOME_NOT_REQUESTED,
+                            base_rejected_size=rejected_base)
                         self._emit_map_objects([], False)
+                    else:
+                        raw_count = parsed_count = sent_count = 0
+                        outcome = ""
+                        try:
+                            raw = await client.fetch_map_objects()
+                            if not isinstance(raw, list):
+                                raise ValueError(
+                                    f"/map_obj.json 返回非列表 JSON: {type(raw).__name__}")
+                            raw_count = len(raw)
+                            objs = parse_map_objects(raw)
+                            parsed_count = len(objs)
+                            checked = bool(map_ready and len(seen_huds) < 2)
+                            if objs and not checked:
+                                after_raw = await client.fetch_map_info()
+                                after = MapInfo.from_dict(after_raw)
+                                checked = (_pseudo_scene(after) == sig
+                                           and after.hud_type == mi.hud_type
+                                           and after.map_generation == mi.map_generation
+                                           and map_geometry(after) == view[1])
+                                if checked:
+                                    checked_map_raw = after_raw
+                                    checked_map_at = now
+                                else:
+                                    objs = []
+                                    map_ready = False
+                                    map_unready_reason = _MAP_REASON_BASE_NOT_READY
+                                    checked_map_raw = None
+                                    next_map = 0
+                                    outcome = _MAP_OUTCOME_DISCARDED
+                            if not outcome:
+                                if raw_count == 0:
+                                    outcome = _MAP_OUTCOME_EMPTY
+                                elif parsed_count == 0:
+                                    outcome = _MAP_OUTCOME_EMPTY_PARSED
+                                else:
+                                    outcome = _MAP_OUTCOME_SENT
+                            sent_count = len(objs)
+                            self._emit_map_objects(objs, checked)
+                        except Exception as error:
+                            report_poll_error("/map_obj.json", error)
+                            checked_map_raw = None
+                            sent_count = 0
+                            outcome = _MAP_OUTCOME_ERROR
+                            self._emit_map_objects([], False)
+                        self._set_map_objects_snapshot(
+                            at=now, connected=True, map_ready=map_ready, requested=True,
+                            outcome=outcome, raw_count=raw_count,
+                            parsed_count=parsed_count, sent_count=sent_count)
 
                 # /hudmsg 2Hz: 带 lastEvt/lastDmg 游标向服务端要增量
                 if self._stop.is_set():
@@ -463,7 +541,8 @@ class Poller(QThread):
                 if now >= next_hud:
                     next_hud = now + period_hud
                     try:
-                        evs = parse_hudmsg(await client.fetch_hudmsg(last_evt=last_evt_id, last_dmg=last_dmg_id))
+                        raw_hud = await client.fetch_hudmsg(last_evt=last_evt_id, last_dmg=last_dmg_id)
+                        evs = parse_hudmsg(raw_hud)
                         # 两路消息分别拉取，跨路按全局 ID 归并。旧游标以下的尾包即使重发也不送 UI。
                         for e in sorted(evs, key=lambda event: event.id):
                             cursor = last_evt_id if e.stream == "events" else last_dmg_id
@@ -537,6 +616,17 @@ class Poller(QThread):
                 sleep_for = max(0.0, min(upcoming) - time.monotonic()) if upcoming else 0.05
                 # 分片短睡: 每片醒来自查停止标志, stop() 后最迟约 _STOP_TICK 秒退出循环
                 await asyncio.sleep(min(sleep_for, _STOP_TICK))
+
+    def _set_map_objects_snapshot(self, *, at: float, connected: bool, map_ready: bool,
+                                  requested: bool, reason: str = "", outcome: str = "",
+                                  raw_count: int = 0, parsed_count: int = 0, sent_count: int = 0,
+                                  base_rejected_size: tuple[int, int] | None = None) -> None:
+        # 整对象赋值：快照不可变，界面线程读到的一定是完整的一轮结果。
+        self.map_objects_snapshot = MapObjectsSnapshot(
+            at=at, connected=connected, map_ready=map_ready, requested=requested,
+            not_requested_reason=reason, outcome=outcome,
+            raw_count=raw_count, parsed_count=parsed_count, sent_count=sent_count,
+            base_rejected_size=base_rejected_size)
 
     def _emit_map_objects(self, objects, checked):
         self.map_objects_changed.emit(objects)

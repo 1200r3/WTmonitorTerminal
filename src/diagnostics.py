@@ -50,6 +50,7 @@ import importlib.util
 import ipaddress
 import logging
 import logging.handlers
+import math
 import os
 import platform
 import re
@@ -847,14 +848,18 @@ def _check_heatmaps(checks: _Checks, data_root: Path, resources: Path, frozen: b
 
         from .agent.heatmaps import HeatmapArchive, HeatmapPackStatus
         archive = HeatmapArchive(data_root, resources)
-        _, status = archive.lookup("")
-        if status is HeatmapPackStatus.MISSING:
+        inspection = archive.inspect("")
+        selection = inspection.selection
+        if selection.status is HeatmapPackStatus.MISSING:
             checks.add(INFO, "热力图", "未安装热力图包，热力图功能不可用（轻量包或源码运行属正常）")
             return
-        assets = archive._assets if status is HeatmapPackStatus.READY else None
-        pack = archive.path if archive.path.is_file() else archive.bundled_path
-        if not assets:
-            checks.add(WARN, "热力图", f"热力图包无法读取或 manifest 无效：{pack}")
+        pack = inspection.pack
+        if selection.reason in ("custom-pack-unreadable", "custom-image-unreadable"):
+            checks.add(WARN, "热力图",
+                       f"自定义热力图包损坏或无法读取，已回退内置热力图包：{mask_path(str(pack or archive.bundled_path))}")
+        assets = inspection.assets if selection.status is HeatmapPackStatus.READY else None
+        if not assets or pack is None:
+            checks.add(WARN, "热力图", f"热力图包无法读取或 manifest 无效：{mask_path(str(pack or archive.path))}")
             return
         with ZipFile(pack) as zf:
             sizes = {info.filename: info.file_size for info in zf.infolist()}
@@ -984,6 +989,151 @@ def run_startup_checks(*, root: Path, resources: Path, config_path: Path, cfg, d
 
 # ---------------------------------------------------------------- 诊断报告（给用户复制发送）
 _REPORT_ERROR_LINES = 20
+_LIVE_MAP_OUTCOMES = frozenset(("未请求", "空响应", "解析为空", "异常", "跨图复核丢弃", "已送出"))
+_LIVE_MAP_REASONS = frozenset(("未连接", "地图无效", "底图未就绪", "底图接口异常"))
+_LIVE_MAP_MODES = {"follow": "跟随载具", "ground": "固定陆战地图", "air": "固定空战地图"}
+_MISSING = object()
+
+
+def _live_attr(obj, name: str, default=_MISSING):
+    try:
+        return getattr(obj, name, default)
+    except Exception:
+        return default
+
+
+def _live_flag(value, true: str, false: str) -> str:
+    if value is None or value is _MISSING:
+        return "未知"
+    try:
+        return true if bool(value) else false
+    except Exception:
+        return "未知"
+
+
+def _classify_live_map_object(obj) -> str:
+    """按 MapObj 的实际模型属性归类，只返回白名单类别名。"""
+    obj_type = _live_attr(obj, "type", "")
+    icon = _live_attr(obj, "icon", "")
+    obj_type = obj_type if isinstance(obj_type, str) else ""
+    icon = icon if isinstance(icon, str) else ""
+    if obj_type == "capture_zone" or icon == "capture_zone":
+        return "zone"
+    if obj_type.startswith("respawn_base") or icon.startswith("respawn_base"):
+        return "spawn"
+    is_player = False
+    try:
+        is_player = bool(_live_attr(obj, "is_player", False))
+    except Exception:
+        pass
+    if is_player:
+        return "player"
+    is_segment = bool(_live_attr(obj, "is_segment", False))
+    if is_segment:
+        return "other"
+    words = tuple(value.strip().lower() for value in (obj_type, icon))
+    if any(value in ("bombing_point", "defending_point", "pillbox")
+           or value.replace("_", "").replace("-", "") in ("lightpillbox", "heavypillbox")
+           for value in words):
+        return "other"
+    if any(value == "point_of_interest" for value in words):
+        return "other"
+    side = _live_attr(obj, "side", "")
+    if isinstance(side, str) and side == "friend":
+        return "friend"
+    return "other"
+
+
+def _format_live_map(window) -> list[str]:
+    """[实时地图] 段：独立容错，只输出白名单状态和统计，不输出任何原文/坐标/异常。"""
+    lines = ["[实时地图]"]
+    if window is None:
+        lines.append("- 界面对象：未提供")
+        return lines
+
+    poller = _live_attr(window, "poller", None)
+    snap = _live_attr(poller, "map_objects_snapshot", None) if poller is not None else None
+    if snap is None or snap is _MISSING:
+        lines.append("- 对象快照：不可用")
+    else:
+        age_text = "未知"
+        try:
+            at = _live_attr(snap, "at", None)
+            if isinstance(at, (int, float)) and not isinstance(at, bool):
+                age = time.monotonic() - float(at)
+                if math.isfinite(age):
+                    age_text = f"{max(0.0, age):.1f} 秒"
+        except Exception:
+            pass
+        ready = _live_flag(_live_attr(snap, "map_ready", None), "是", "否")
+        requested = _live_flag(_live_attr(snap, "requested", None), "是", "否")
+        outcome = _live_attr(snap, "outcome", "")
+        outcome_text = outcome if isinstance(outcome, str) and outcome in _LIVE_MAP_OUTCOMES else "未知"
+        reason = _live_attr(snap, "not_requested_reason", "")
+        if isinstance(reason, str) and reason in _LIVE_MAP_REASONS:
+            reason_text = reason
+            if reason == "底图未就绪":
+                size = _live_attr(snap, "base_rejected_size", None)
+                if (isinstance(size, (tuple, list)) and len(size) == 2
+                        and all(isinstance(v, int) and not isinstance(v, bool)
+                                and 0 < v <= 100_000 for v in size)):
+                    reason_text += f"（{size[0]}x{size[1]} 被拒绝）"
+        else:
+            reason_text = "无" if reason in ("", None) else "未知"
+        counts = []
+        for label, field in (("原始", "raw_count"), ("解析", "parsed_count"), ("送出", "sent_count")):
+            value = _live_attr(snap, field, None)
+            if isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= 10**9:
+                counts.append(f"{label} {value}")
+            else:
+                counts.append(f"{label} 未知")
+        lines.append(
+            f"- 对象快照：距今 {age_text}；已请求 {requested}；底图就绪 {ready}；"
+            f"结果 {outcome_text}；未请求原因 {reason_text}；" + "，".join(counts))
+
+    online = _live_flag(_live_attr(window, "_online", None), "在线", "离线")
+    locked = _live_flag(_live_attr(window, "_map_locked", None), "是", "否")
+    prefs = _live_attr(window, "ui_prefs", None)
+    mode = _live_attr(prefs, "desktop_map_mode", None) if prefs is not None else None
+    mode_text = _LIVE_MAP_MODES.get(mode, "未知") if isinstance(mode, str) else "未知"
+    lines.append(f"- 界面：连接 {online}；离线锁定 {locked}；桌面模式 {mode_text}")
+
+    view = _live_attr(window, "map_view", None)
+    count_text = "未知"
+    stale_text = "未知"
+    if view is not None and view is not _MISSING:
+        try:
+            last = view.last_objects()
+            if isinstance(last, (list, tuple)):
+                count_text = str(len(last))
+        except Exception:
+            pass
+        if locked == "是":
+            stale_text = "离线规划"
+        elif count_text == "0":
+            stale_text = "空视图"
+        elif online != "在线":
+            stale_text = "离线"
+        else:
+            stale_text = _live_flag(_live_attr(view, "_objs_stale", _MISSING), "过期", "实时")
+    lines.append(f"- 地图视图：视图保留 {count_text} 个；过期状态 {stale_text}")
+
+    objs = _live_attr(window, "_game_objects", None)
+    if not isinstance(objs, (list, tuple)):
+        lines.append("- 界面收到：不可用")
+    else:
+        counts = {"total": len(objs), "player": 0, "friend": 0, "zone": 0, "spawn": 0, "other": 0}
+        for obj in objs:
+            try:
+                kind = _classify_live_map_object(obj)
+            except Exception:
+                kind = "other"
+            counts[kind] = counts.get(kind, 0) + 1
+        lines.append(
+            f"- 界面收到：共 {counts['total']} 个；本人 {counts['player']}，"
+            f"友军 {counts['friend']}，占领区 {counts['zone']}，出生点 {counts['spawn']}，"
+            f"其他 {counts['other']}")
+    return lines
 
 
 def _recent_problem_lines(limit: int = _REPORT_ERROR_LINES) -> list[str]:
@@ -1002,11 +1152,12 @@ def _recent_problem_lines(limit: int = _REPORT_ERROR_LINES) -> list[str]:
     return lines[-limit:]
 
 
-def report(root: Path, version: str | None) -> str:
+def report(root: Path, version: str | None, window=None) -> str:
     """生成可直接复制发送的诊断报告。
 
     只取版本与系统、启动自检的问题项、本会话最近的警告/错误标题、上次更新失败说明，
-    每一段都经过 scrub()（用户目录显示为 ~，局域网地址隐去）。
+    以及可选的 [实时地图] 白名单状态快照；每一段都经过 scrub()
+    （用户目录显示为 ~，局域网地址隐去）。
     """
     from datetime import datetime
 
@@ -1039,6 +1190,11 @@ def report(root: Path, version: str | None) -> str:
                           scrub(text)]
         except OSError:
             pass
+    lines.append("")
+    try:
+        lines += [scrub(line) for line in _format_live_map(window)]
+    except Exception:
+        lines += ["[实时地图]", "- 格式化失败"]
     lines += ["", "需要更多细节时，请把程序目录下的 logs 文件夹一起发来。"]
     return "\n".join(lines) + "\n"
 

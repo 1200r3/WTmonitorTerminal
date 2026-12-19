@@ -3,6 +3,9 @@
 import hashlib
 import json
 import logging
+import os
+import shutil
+import tempfile
 from pathlib import Path
 
 from . import mapimg
@@ -10,6 +13,9 @@ from .spawn_detection import public_layout_key
 
 SCENE = "日耀之城"
 SUN_CITY_UPDATE = Path("map-updates/sun-city-2.61")
+COLOGNE_UPDATE = Path("map-updates/cologne")
+COLOGNE_SCENES = ("圣诞科隆", "圣诞科隆（空域）")
+COLOGNE_FILES = ("base.png", "thumb.png", "meta.json")
 TASK_CROPS_UPDATE = Path("map-updates/task-crops.json")
 SUN_CITY_SHA256 = "726502ce7b53a7abef970f1055b98fce2d764ae2ef6a8dab5454ffd88f61ccf5"
 OLD_SUN_CITY_SHA256 = {
@@ -84,3 +90,36 @@ def install_sun_city(data_root: Path, resources: Path) -> None:
         log.info("已安装日耀之城地图更新")
     except (OSError, ValueError, KeyError):
         log.exception("Could not install the Sun City map update")
+
+
+@mapimg.synchronized
+def install_cologne(data_root: Path, resources: Path) -> None:
+    supplied = resources / COLOGNE_UPDATE
+    if not supplied.is_dir():
+        return
+    maps_root = data_root / "maps"
+    for scene in COLOGNE_SCENES:
+        source = supplied / scene
+        try:
+            if not source.is_dir() or not all((source / name).is_file() for name in COLOGNE_FILES):
+                continue
+            target = mapimg.scene_path(data_root, scene)
+            if os.path.lexists(target):
+                continue
+            maps_root.mkdir(parents=True, exist_ok=True)
+            temporary = Path(tempfile.mkdtemp(prefix=".cologne-", dir=maps_root))
+            try:
+                try:
+                    for name in COLOGNE_FILES:
+                        shutil.copyfile(source / name, temporary / name)
+                except FileNotFoundError:
+                    continue
+                if os.path.lexists(target):
+                    continue
+                os.rename(temporary, target)
+            finally:
+                if os.path.lexists(temporary):
+                    shutil.rmtree(temporary, ignore_errors=True)
+            log.info("已安装地图「%s」", scene)
+        except Exception:                       # noqa: BLE001 - 安装失败不影响启动
+            log.exception("Could not install the Cologne map %s", scene)

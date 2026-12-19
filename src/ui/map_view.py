@@ -686,6 +686,8 @@ class MapView(QGraphicsView):
     def drawForeground(self, painter, rect):
         super().drawForeground(painter, rect)
         paint_radio_alerts(self, painter)
+        if (workspace := getattr(self, "replay_workspace", None)) is not None:
+            workspace.paint(painter)
 
     def set_base_opacity(self, percent: int) -> None:
         self._base_opacity = percent / 100
@@ -1275,12 +1277,25 @@ class MapView(QGraphicsView):
         steps = event.angleDelta().y() / 120.0
         if not steps or self._base is None:
             return
-        if not self._area_editor:
-            self.user_adjusted_view()
-        # 上下限按可视世界范围计算，4096² 与 512² 底图有一致的操作幅度。
+        workspace = getattr(self, 'replay_workspace', None)
+        if workspace is not None:
+            workspace.queue_zoom(steps, event.position())
+            event.accept()
+            return
+        self.apply_wheel_zoom(self.wheel_target(self._zoom, steps))
+
+    def wheel_target(self, start, steps):
         unit_scale = self._square_viewport() / max(self._img_w, 1.0)
-        factor = self._zoom * (1.15 ** max(-20.0, min(20.0, steps)))
-        factor = max(unit_scale / 4, min(unit_scale / 0.02, factor))
+        factor = start * (1.15 ** max(-20.0, min(20.0, steps)))
+        return max(unit_scale / 4, min(unit_scale / 0.02, factor))
+
+    def apply_wheel_zoom(self, factor):
+        # After the first replay zoom, avoid rebuilding unrelated sidebar pages.
+        already_manual = (getattr(self, 'replay_workspace', None) is not None
+                          and self._fit_locked and not self.settings.follow_player
+                          and not self._fixed_grid.isVisible())
+        if not self._area_editor and not already_manual:
+            self.user_adjusted_view()
         self.setTransformationAnchor(QGraphicsView.AnchorUnderMouse)
         ratio = factor / self._zoom
         self.scale(ratio, ratio)

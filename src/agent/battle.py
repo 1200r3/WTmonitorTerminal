@@ -126,7 +126,7 @@ class BattleWatcher:
         if status in FINISHED_MISSION_STATUSES:
             self._mission_finished = True
             return self._finish(tr("任务已结算"))
-        if status == "running" and self._mission_finished:
+        if status in ("running", "in_progress") and self._mission_finished:
             self._mission_finished = False
             if self._map_valid is not False:
                 self._reopen_hud("任务重新开始")
