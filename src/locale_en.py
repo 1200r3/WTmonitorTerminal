@@ -740,4 +740,9 @@ MESSAGES = {
     "ThunderSkill 暂时拒绝查询，稍后重试": "ThunderSkill is refusing lookups for now. Retrying later",
     "已查 {0}/{1} 人": "{0}/{1} players looked up",
     "等待识别玩家": "Waiting for players",
+    "班长": "Top tier",
+    "壮丁": "Low tier",
+    "{0} · BR {1}": "{0} · BR {1}",
+    "班长 / 壮丁（只按载具 BR，本局最高 BR {0}）": "Top / low tier (vehicle BR only, battle top BR {0})",
+    "{0}：班长 {1} · 壮丁 {2} · 未知 {3}": "{0}: top tier {1} · low tier {2} · unknown {3}",
 }
