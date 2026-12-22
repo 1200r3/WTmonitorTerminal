@@ -79,6 +79,10 @@ BANNER_STALE = "非实时 · 缓存画面"
 BANNER_EMPTY = "等待实时数据"
 ANNOTATION_OUTLINE_PX = 10.0
 ANNOTATION_FADE_PX = 42.0
+# 出生点剪影靠近淡化：本人图标进入外圈开始变淡，进入内圈降到下限（不完全消失，仍能认出出生点）。
+SPAWN_FADE_INNER_PX = 14.0
+SPAWN_FADE_OUTER_PX = 60.0
+SPAWN_FADE_MIN = 0.18
 PLAYER_LAYER = 42.0
 TEAMMATE_TRAIL_SECONDS = 45.0
 GROUND_BATTLE_AIRCRAFT_TRAIL_SECONDS = 10.0
@@ -1434,6 +1438,7 @@ class MapView(QGraphicsView):
                 it.setOpacity(0.0 if stale and it.data(0) == "teammate_heading" else alpha)
             except RuntimeError:          # C++ 侧已销毁的图元
                 pass
+        self.refresh_spawn_fade()
         self.refresh_annotation_proximity()
         self._set_banner(tr(BANNER_STALE) if stale else None)
 
@@ -2500,6 +2505,32 @@ class MapView(QGraphicsView):
         from .marker_icons import marker_pixmap
         return marker_pixmap(type_, 64, outline=outline)
 
+    def refresh_spawn_fade(self) -> None:
+        """本人图标靠近出生点剪影时把剪影调淡，露出下面的地图。
+
+        距离按屏幕像素算，渐变与标点淡化共用 `_annotation_opacity`；非实时帧在 0.55 的基础上再乘。
+        """
+        base = 0.55 if self._objs_stale else 1.0
+        player = self._player_obj
+        near = (player is not None and not self._objs_stale
+                and player.x is not None and player.y is not None)
+        px = player.x * self._img_w if near else 0.0
+        py = player.y * self._img_h if near else 0.0
+        inner = self.px_to_scene(SPAWN_FADE_INNER_PX)
+        outer = self.px_to_scene(SPAWN_FADE_OUTER_PX)
+        for it in self._obj_items:
+            try:
+                if it.data(0) != "spawn":
+                    continue
+                fade = 1.0
+                if near:
+                    pos = it.pos()
+                    distance = math.hypot(pos.x() - px, pos.y() - py)
+                    fade = max(SPAWN_FADE_MIN, _annotation_opacity(distance, inner, outer))
+                it.setOpacity(round(base * fade, 3))
+            except RuntimeError:          # C++ 侧已销毁的图元
+                pass
+
     def refresh_annotation_proximity(self) -> None:
         player = self._player_obj
         if (player is None or self._objs_stale or self._public_layout
@@ -2549,6 +2580,7 @@ class MapView(QGraphicsView):
         """缩放流程的统一入口(名字保持, 调用点都在 _zoom 变化处)。"""
         self._apply_marker_scale()
         self._draw_references()
+        self.refresh_spawn_fade()          # 淡化阈值按屏幕像素算, 缩放后重算
 
     # ---- 方案 ----
     def set_scheme(self, scheme: Scheme | None):
